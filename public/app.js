@@ -850,9 +850,7 @@ function renderDlcRibbon(isDlc) {
   if (!isDlc) return '';
   return `
     <span class="dlc-ribbon" title="Дополнительный контент (DLC)">
-      <span class="dlc-ribbon-band">
-        <span class="dlc-ribbon-circle">${ICONS.arrowDown}</span>
-      </span>
+      <span class="dlc-ribbon-band">DLC</span>
     </span>`;
 }
 
