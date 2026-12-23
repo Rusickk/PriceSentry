@@ -1489,8 +1489,20 @@ async function renderGamePage(appid) {
       ? `<span class="stat-badge">Отзывы: ${escapeHtml(game.reviews.scoreDesc)} (${game.reviews.positivePercent}%)</span>`
       : '';
 
-  const metaHtml = game.metacritic
-    ? `<span class="stat-badge">Metacritic: ${game.metacritic.score}</span>`
+  const metaHtml = game.metacritic?.score != null
+    ? (() => {
+        const sc = Number(game.metacritic.score);
+        const tier = sc >= 75 ? 'high' : sc >= 50 ? 'mid' : 'low';
+        const inner = `
+          <span class="metacritic-score metacritic-score--${tier}">${sc}</span>
+          <span class="metacritic-brand">
+            <img class="metacritic-icon" src="/icons/ui/metacritic.svg" alt="" />
+            <span>Metacritic</span>
+          </span>`;
+        return game.metacritic.url
+          ? `<a class="metacritic-badge" href="${escapeHtml(game.metacritic.url)}" target="_blank" rel="noopener noreferrer" title="Metacritic: ${sc}/100">${inner}</a>`
+          : `<span class="metacritic-badge" title="Metacritic: ${sc}/100">${inner}</span>`;
+      })()
     : '';
 
   const heroFallback = game.screenshots?.[0]?.full || game.headerImage;
