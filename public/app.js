@@ -1493,9 +1493,9 @@ async function renderGamePage(appid) {
 
   const navItems = [
     { id: 'sec-info', label: t('secInfo'), icon: ICONS.navInfo },
+    ...(showPrices ? [{ id: 'sec-prices', label: t('secPrices'), icon: ICONS.navPrices }] : []),
     ...(showOnline ? [{ id: 'sec-online', label: t('secOnline'), icon: ICONS.navOnline }] : []),
     ...(hasMedia ? [{ id: 'sec-media', label: t('secMedia'), icon: ICONS.navMedia }] : []),
-    ...(showPrices ? [{ id: 'sec-prices', label: t('secPrices'), icon: ICONS.navPrices }] : []),
     ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? t('secDlcEditions') : t('secEditions'), icon: ICONS.navDlc }] : []),
     ...(hasAbout ? [{ id: 'sec-about', label: t('secAbout'), icon: ICONS.navAbout }] : []),
     ...(hasRequirements ? [{ id: 'sec-requirements', label: t('secRequirements'), icon: ICONS.navReq }] : []),
@@ -1600,59 +1600,7 @@ async function renderGamePage(appid) {
           }
         </section>
 
-        <!-- 2. Онлайн -->
-        ${
-          showOnline
-            ? `
-          <section class="game-section panel" id="sec-online">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">${escapeHtml(t('onlineChartTitle'))}</h2>
-                <p class="panel-subtitle" id="onlineSubtitle">${escapeHtml(t('loadingHistory'))}</p>
-              </div>
-              <div class="tabs" id="onlineRangeTabs">
-                <button class="tab-btn" type="button" data-range="24h">${escapeHtml(t('range24h'))}</button>
-                <button class="tab-btn active" type="button" data-range="7d">${escapeHtml(t('range7d'))}</button>
-                <button class="tab-btn" type="button" data-range="30d">${escapeHtml(t('range30d'))}</button>
-                <button class="tab-btn" type="button" data-range="1y">${escapeHtml(t('range1y'))}</button>
-                <button class="tab-btn" type="button" data-range="all">${escapeHtml(t('rangeAll'))}</button>
-              </div>
-            </div>
-            <div id="onlineChartArea">
-              <div class="skeleton" style="height: 300px;"></div>
-            </div>
-          </section>`
-            : ''
-        }
-
-        <!-- 3. Медиа -->
-        ${
-          hasMedia
-            ? `
-          <section class="game-section panel" id="sec-media">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">${escapeHtml(t('secMedia'))}</h2>
-                <p class="panel-subtitle">${game.movies.length} ${escapeHtml(t('videosWord'))} · ${game.screenshots.length} ${escapeHtml(t('screenshotsWord'))}</p>
-              </div>
-            </div>
-            <div class="media-stage" id="mediaStage"></div>
-            <div class="media-strip" id="mediaStrip">
-              ${mediaItems
-                .map(
-                  (m, idx) => `
-                <button class="media-thumb ${idx === 0 ? 'active' : ''}" data-media-idx="${idx}" title="${escapeHtml(m.name || '')}">
-                  <img src="${escapeHtml(m.type === 'video' ? m.thumbnail : m.thumb)}" alt="" loading="lazy" />
-                  ${m.type === 'video' ? `<span class="play-badge"><span>${ICONS.play}</span></span>` : ''}
-                </button>`
-                )
-                .join('')}
-            </div>
-          </section>`
-            : ''
-        }
-
-        <!-- 4. Цены -->
+        <!-- 2. Цены -->
         ${
           showPrices
             ? `
@@ -1680,6 +1628,58 @@ async function renderGamePage(appid) {
             </div>
             <div id="pricesTableContainer">
               <div class="skeleton" style="height: 300px;"></div>
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 3. Онлайн -->
+        ${
+          showOnline
+            ? `
+          <section class="game-section panel" id="sec-online">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">${escapeHtml(t('onlineChartTitle'))}</h2>
+                <p class="panel-subtitle" id="onlineSubtitle">${escapeHtml(t('loadingHistory'))}</p>
+              </div>
+              <div class="tabs" id="onlineRangeTabs">
+                <button class="tab-btn" type="button" data-range="24h">${escapeHtml(t('range24h'))}</button>
+                <button class="tab-btn active" type="button" data-range="7d">${escapeHtml(t('range7d'))}</button>
+                <button class="tab-btn" type="button" data-range="30d">${escapeHtml(t('range30d'))}</button>
+                <button class="tab-btn" type="button" data-range="1y">${escapeHtml(t('range1y'))}</button>
+                <button class="tab-btn" type="button" data-range="all">${escapeHtml(t('rangeAll'))}</button>
+              </div>
+            </div>
+            <div id="onlineChartArea">
+              <div class="skeleton" style="height: 300px;"></div>
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 4. Медиа -->
+        ${
+          hasMedia
+            ? `
+          <section class="game-section panel" id="sec-media">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">${escapeHtml(t('secMedia'))}</h2>
+                <p class="panel-subtitle">${game.movies.length} ${escapeHtml(t('videosWord'))} · ${game.screenshots.length} ${escapeHtml(t('screenshotsWord'))}</p>
+              </div>
+            </div>
+            <div class="media-stage" id="mediaStage"></div>
+            <div class="media-strip" id="mediaStrip">
+              ${mediaItems
+                .map(
+                  (m, idx) => `
+                <button class="media-thumb ${idx === 0 ? 'active' : ''}" data-media-idx="${idx}" title="${escapeHtml(m.name || '')}">
+                  <img src="${escapeHtml(m.type === 'video' ? m.thumbnail : m.thumb)}" alt="" loading="lazy" />
+                  ${m.type === 'video' ? `<span class="play-badge"><span>${ICONS.play}</span></span>` : ''}
+                </button>`
+                )
+                .join('')}
             </div>
           </section>`
             : ''
