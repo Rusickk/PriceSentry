@@ -1385,11 +1385,24 @@ function parseEgdataPricePayload(priceData) {
     if (currency === 'GBP') return `£${num}`;
     return `${num} ${currency}`;
   };
+  let discountEndDate = null;
+  if (discountPercent > 0 && Array.isArray(d.appliedRules)) {
+    const activeRule =
+      d.appliedRules.find((r) => r?.endDate && r.promotionStatus === 'ACTIVE') ||
+      d.appliedRules.find((r) => r?.endDate);
+    if (activeRule?.endDate) {
+      const ms = Date.parse(activeRule.endDate);
+      if (Number.isFinite(ms) && ms > Date.now()) {
+        discountEndDate = Math.floor(ms / 1000);
+      }
+    }
+  }
   return {
     currency,
     initial: initVal,
     final: finalVal,
     discountPercent,
+    discountEndDate,
     initialFormatted: discountPercent > 0 ? fmt(initVal) : '',
     finalFormatted: fmt(finalVal),
   };
@@ -1474,6 +1487,7 @@ async function fetchEgdataSummary(gameName = '', selectedCc = DEFAULT_CC, isDlc 
     priceUsd,
     retailUsd,
     discountPercent: picked.discountPercent,
+    discountEndDate: picked.discountEndDate || null,
     url: offer.storeUrl,
     hasRegionalApi: true,
   };

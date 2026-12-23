@@ -1596,7 +1596,6 @@ async function renderGamePage(appid) {
         <section class="game-section panel" id="sec-info">
           <div class="game-info-top">
             <div class="badges-row" style="margin-bottom: 0;">
-              ${hasActiveDiscountTimer ? `<span class="discount-timer-badge" id="discountTimerBadge">${ICONS.clock}<span id="discountTimerText"></span></span>` : ''}
               ${metaHtml}
               ${game.releaseDate?.date ? `<span class="stat-badge">${escapeHtml(t('releaseDate'))}: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
             </div>
@@ -1855,10 +1854,6 @@ async function renderGamePage(appid) {
   setupHeroParallax();
   setupSideNav(navItems);
 
-  if (hasActiveDiscountTimer) {
-    startDiscountCountdown(game.discountEndDate);
-  }
-
   if (hasMedia) {
     setupMediaStage(mediaItems);
   }
@@ -1871,29 +1866,38 @@ async function renderGamePage(appid) {
   }
 }
 
-function startDiscountCountdown(endUnixSec) {
+function startStoreDiscountTimers() {
   stopDiscountTimer();
-  const textEl = document.getElementById('discountTimerText');
-  const badgeEl = document.getElementById('discountTimerBadge');
-  if (!textEl || !badgeEl) return;
+  const els = [...document.querySelectorAll('.store-discount-timer[data-end-ts]')];
+  if (!els.length) return;
+
+  const pad2 = (n) => String(n).padStart(2, '0');
 
   function tick() {
-    const diffSec = Math.floor(endUnixSec - Date.now() / 1000);
-    if (diffSec <= 0) {
-      badgeEl.remove();
-      stopDiscountTimer();
-      return;
+    const nowSec = Date.now() / 1000;
+    let activeCount = 0;
+    for (const el of els) {
+      const endSec = Number(el.dataset.endTs);
+      const diffSec = Math.floor(endSec - nowSec);
+      if (!Number.isFinite(diffSec) || diffSec <= 0) {
+        el.remove();
+        continue;
+      }
+      activeCount += 1;
+      const days = Math.floor(diffSec / 86400);
+      const hours = Math.floor((diffSec % 86400) / 3600);
+      const mins = Math.floor((diffSec % 3600) / 60);
+      const secs = diffSec % 60;
+      const timeStr =
+        days > 0
+          ? `${days} ${t('daysShort')} ${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`
+          : `${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
+      const textEl = el.querySelector('.store-timer-text');
+      if (textEl) textEl.textContent = `${t('discountEndsIn')} ${timeStr}`;
     }
-    const days = Math.floor(diffSec / 86400);
-    const hours = Math.floor((diffSec % 86400) / 3600);
-    const mins = Math.floor((diffSec % 3600) / 60);
-    const secs = diffSec % 60;
-    const pad2 = (n) => String(n).padStart(2, '0');
-    const timeStr =
-      days > 0
-        ? `${days} ${t('daysShort')} ${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`
-        : `${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
-    textEl.textContent = `${t('discountEndsIn')} ${timeStr}`;
+    if (activeCount === 0) {
+      stopDiscountTimer();
+    }
   }
 
   tick();
@@ -2275,7 +2279,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, isDlc: game.isDlc ? '1' : '0', v: '6' })}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, isDlc: game.isDlc ? '1' : '0', v: '7' })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -2487,6 +2491,15 @@ async function loadRegionalPrices(game) {
       }
     }
 
+    const renderTimerBadge = (endTs) =>
+      endTs && endTs * 1000 > Date.now()
+        ? `<span class="store-discount-timer" data-end-ts="${endTs}">${ICONS.clock}<span class="store-timer-text"></span></span>`
+        : '';
+
+    const steamTimerHtml = currentSteamRow?.price?.discountPercent > 0 ? renderTimerBadge(game.discountEndDate) : '';
+    const epicTimerHtml = stores.epic?.discountPercent > 0 ? renderTimerBadge(stores.epic.discountEndDate) : '';
+    const gogTimerHtml = stores.gog?.discountPercent > 0 ? renderTimerBadge(stores.gog.discountEndDate) : '';
+
     const epicAccHtml = stores.epic
       ? `
         <div class="store-acc ${openState.epic ? 'open' : ''}" data-store="epic">
@@ -2499,6 +2512,7 @@ async function loadRegionalPrices(game) {
               </div>
             </div>
             <div class="store-acc-right">
+              ${epicTimerHtml}
               ${epicHeaderPrice}
               <span class="store-acc-chevron">${ICONS.chevronDown}</span>
             </div>
@@ -2519,6 +2533,7 @@ async function loadRegionalPrices(game) {
               </div>
             </div>
             <div class="store-acc-right">
+              ${gogTimerHtml}
               ${gogHeaderPrice}
               <span class="store-acc-chevron">${ICONS.chevronDown}</span>
             </div>
@@ -2539,6 +2554,7 @@ async function loadRegionalPrices(game) {
               </div>
             </div>
             <div class="store-acc-right">
+              ${steamTimerHtml}
               ${steamHeaderPrice}
               <span class="store-acc-chevron">${ICONS.chevronDown}</span>
             </div>
@@ -2549,6 +2565,8 @@ async function loadRegionalPrices(game) {
         ${gogAccHtml}
       </div>
     `;
+
+    startStoreDiscountTimers();
 
     container.querySelectorAll('.store-acc-header').forEach((btn) => {
       btn.addEventListener('click', async () => {
