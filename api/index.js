@@ -1087,6 +1087,108 @@ const CHEAPSHARK_HEADERS = {
   'User-Agent': 'PriceSentry/1.0 (https://github.com/Rusickk/PriceSentry)',
 };
 
+async function fetchNexardaStores(gameName = '') {
+  const cleanName = (gameName || '').trim();
+  if (!cleanName) return null;
+  try {
+    const searchRes = await fetch(
+      `https://www.nexarda.com/api/v3/search?type=games&q=${encodeURIComponent(cleanName)}`,
+      { headers: CHEAPSHARK_HEADERS }
+    );
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json();
+    const items = searchData?.results?.items || [];
+    const targetNorm = normalizeTitleForMatch(cleanName);
+    const match =
+      items.find((it) => {
+        const stripped = String(it.title || '').replace(/\s*\(\d{4}\)\s*$/, '');
+        return normalizeTitleForMatch(stripped) === targetNorm;
+      }) ||
+      items.find((it) => {
+        const stripped = String(it.title || '').replace(/\s*\(\d{4}\)\s*$/, '');
+        return normalizeTitleForMatch(stripped).startsWith(targetNorm);
+      }) ||
+      null;
+
+    if (!match?.game_info?.id) return null;
+    const gameId = match.game_info.id;
+
+    // Fetch USD, EUR, GBP in parallel for real regional Epic Games prices
+    const [usdData, eurData, gbpData] = await Promise.all(
+      ['USD', 'EUR', 'GBP'].map(async (cur) => {
+        try {
+          const r = await fetch(
+            `https://www.nexarda.com/api/v3/prices?type=game&id=${encodeURIComponent(gameId)}&currency=${cur}`,
+            { headers: CHEAPSHARK_HEADERS }
+          );
+          return r.ok ? await r.json() : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const findStore = (data, regex) =>
+      (data?.prices?.list || []).find((x) => regex.test(x?.store?.name || '')) || null;
+
+    const epicUsd = findStore(usdData, /epic/i);
+    const epicEur = findStore(eurData, /epic/i);
+    const epicGbp = findStore(gbpData, /epic/i);
+    const gogUsd = findStore(usdData, /\bgog\b/i);
+
+    const buildDeal = (entry) => {
+      if (!entry || entry.price == null) return null;
+      const price = Number(entry.price);
+      const discount = Math.round(Number(entry.discount || 0));
+      const retail =
+        discount > 0 && discount < 100
+          ? Number((price / (1 - discount / 100)).toFixed(2))
+          : price;
+      return {
+        priceUsd: price,
+        retailUsd: retail,
+        discountPercent: discount,
+        url: entry.url || `https://store.epicgames.com/browse?q=${encodeURIComponent(cleanName)}`,
+      };
+    };
+
+    const epicRegions = [];
+    const pushRegion = (cc, code, nameRu, nameEn, cur, sym, entry) => {
+      if (!entry || entry.price == null) return;
+      const finalVal = Number(entry.price);
+      const disc = Math.round(Number(entry.discount || 0));
+      const initVal = disc > 0 && disc < 100 ? Number((finalVal / (1 - disc / 100)).toFixed(2)) : finalVal;
+      epicRegions.push({
+        cc,
+        code,
+        nameRu,
+        nameEn,
+        currency: cur,
+        status: 'ok',
+        price: {
+          currency: cur,
+          initial: initVal,
+          final: finalVal,
+          discountPercent: disc,
+          initialFormatted: disc > 0 ? `${sym}${initVal.toFixed(2)}` : '',
+          finalFormatted: `${sym}${finalVal.toFixed(2)}`,
+        },
+      });
+    };
+
+    pushRegion('us', 'US', 'США', 'United States', 'USD', '$', epicUsd);
+    pushRegion('de', 'EU', 'Евросоюз', 'European Union', 'EUR', '€', epicEur);
+    pushRegion('gb', 'GB', 'Великобритания', 'United Kingdom', 'GBP', '£', epicGbp);
+
+    return {
+      epic: epicUsd ? { ...buildDeal(epicUsd), regions: epicRegions } : null,
+      gog: gogUsd ? buildDeal(gogUsd) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchOtherStoresPrices(appid, gameName = '') {
   const cacheKey = `other_stores_${appid}`;
   const cached = getCached(cacheKey);
@@ -1094,66 +1196,56 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
 
   const result = { epic: null, gog: null, cheapestEver: null };
 
-  try {
-    const lookupRes = await fetch(
-      `https://www.cheapshark.com/api/1.0/games?steamAppID=${encodeURIComponent(appid)}`,
-      { headers: CHEAPSHARK_HEADERS }
-    );
-    if (lookupRes.ok) {
-      const list = await lookupRes.json();
-      const first = Array.isArray(list) ? list[0] : null;
-      if (first?.gameID) {
-        const detRes = await fetch(
-          `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(first.gameID)}`,
-          { headers: CHEAPSHARK_HEADERS }
-        );
-        if (detRes.ok) {
-          const det = await detRes.json();
-          if (det?.cheapestPriceEver?.price != null) {
-            result.cheapestEver = {
-              priceUsd: Number(det.cheapestPriceEver.price),
-              date: Number(det.cheapestPriceEver.date || 0),
-            };
-          }
-          for (const deal of det?.deals || []) {
-            const payload = {
-              priceUsd: Number(deal.price),
-              retailUsd: Number(deal.retailPrice),
-              discountPercent: Math.round(Number(deal.savings || 0)),
-              url: `https://www.cheapshark.com/redirect?dealID=${deal.dealID}`,
-            };
-            if (String(deal.storeID) === '25' && !result.epic) {
-              result.epic = payload;
-            } else if (String(deal.storeID) === '7' && !result.gog) {
-              result.gog = payload;
+  const [nexarda, cheapshark] = await Promise.allSettled([
+    fetchNexardaStores(gameName),
+    (async () => {
+      const out = { epic: null, gog: null, cheapestEver: null };
+      const lookupRes = await fetch(
+        `https://www.cheapshark.com/api/1.0/games?steamAppID=${encodeURIComponent(appid)}`,
+        { headers: CHEAPSHARK_HEADERS }
+      );
+      if (lookupRes.ok) {
+        const list = await lookupRes.json();
+        const first = Array.isArray(list) ? list[0] : null;
+        if (first?.gameID) {
+          const detRes = await fetch(
+            `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(first.gameID)}`,
+            { headers: CHEAPSHARK_HEADERS }
+          );
+          if (detRes.ok) {
+            const det = await detRes.json();
+            if (det?.cheapestPriceEver?.price != null) {
+              out.cheapestEver = {
+                priceUsd: Number(det.cheapestPriceEver.price),
+                date: Number(det.cheapestPriceEver.date || 0),
+              };
+            }
+            for (const deal of det?.deals || []) {
+              const payload = {
+                priceUsd: Number(deal.price),
+                retailUsd: Number(deal.retailPrice),
+                discountPercent: Math.round(Number(deal.savings || 0)),
+                url: `https://www.cheapshark.com/redirect?dealID=${deal.dealID}`,
+              };
+              if (String(deal.storeID) === '25' && !out.epic) {
+                out.epic = payload;
+              } else if (String(deal.storeID) === '7' && !out.gog) {
+                out.gog = payload;
+              }
             }
           }
         }
       }
-    }
+      return out;
+    })(),
+  ]);
 
-    // Fallback exact-title lookup for Epic Games Store if not cross-linked by steamAppID
-    if (!result.epic && gameName) {
-      const epicRes = await fetch(
-        `https://www.cheapshark.com/api/1.0/deals?storeID=25&title=${encodeURIComponent(gameName)}&exact=1`,
-        { headers: CHEAPSHARK_HEADERS }
-      );
-      if (epicRes.ok) {
-        const deals = await epicRes.json();
-        const best = Array.isArray(deals) ? deals[0] : null;
-        if (best) {
-          result.epic = {
-            priceUsd: Number(best.salePrice),
-            retailUsd: Number(best.normalPrice),
-            discountPercent: Math.round(Number(best.savings || 0)),
-            url: `https://www.cheapshark.com/redirect?dealID=${best.dealID}`,
-          };
-        }
-      }
-    }
-  } catch {
-    // non-fatal; return whatever was fetched
-  }
+  const nx = nexarda.status === 'fulfilled' ? nexarda.value : null;
+  const cs = cheapshark.status === 'fulfilled' ? cheapshark.value : null;
+
+  result.epic = nx?.epic || cs?.epic || null;
+  result.gog = nx?.gog || cs?.gog || null;
+  result.cheapestEver = cs?.cheapestEver || null;
 
   setCached(cacheKey, result, 30 * 60 * 1000);
   return result;

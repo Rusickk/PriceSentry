@@ -1648,7 +1648,7 @@ button, select, input {
 .store-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   height: 38px;
   padding: 0 14px;
   border-radius: var(--radius);
@@ -1666,22 +1666,12 @@ button, select, input {
   border-color: var(--text-muted);
 }
 
-.store-btn--steam {
-  background: #f4f4f5;
-  color: #0e0e10;
-  border-color: #f4f4f5;
-}
-
-.store-btn--steam:hover {
-  background: #ffffff;
-  border-color: #ffffff;
-}
-
 .store-icon {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
   display: block;
+  object-fit: contain;
 }
 
 /* Collapsible Store Price Accordions (Steam / Epic Games / GOG) */
