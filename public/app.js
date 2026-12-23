@@ -2271,7 +2271,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, isDlc: game.isDlc ? '1' : '0', v: '4' })}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, isDlc: game.isDlc ? '1' : '0', v: '5' })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -2444,9 +2444,9 @@ async function loadRegionalPrices(game) {
         })
       : stores.gog
       ? renderSteamPriceTag({
-          originalPrice: Math.round(stores.gog.retailUsd * 100),
-          finalPrice: Math.round(stores.gog.priceUsd * 100),
-          currency: 'USD',
+          originalPrice: Math.round((stores.gog.retail ?? stores.gog.retailUsd) * 100),
+          finalPrice: Math.round((stores.gog.price ?? stores.gog.priceUsd) * 100),
+          currency: stores.gog.currency || 'USD',
           discountPercent: stores.gog.discountPercent,
           inline: true,
           small: true,
@@ -2579,9 +2579,15 @@ async function loadRegionalPrices(game) {
         if (storeKey === 'gog' && openState.gog && !gogData && !gogLoading) {
           gogLoading = true;
           try {
-            const res = await fetch(`/api/gog/prices?${apiParams({ name: game.name })}`);
+            const res = await fetch(
+              `/api/gog/prices?${apiParams({
+                name: game.name,
+                gogId: stores.gog?.gogId || '',
+                isDlc: game.isDlc ? '1' : '0',
+              })}`
+            );
             gogData = res.ok ? await res.json() : { found: false, regions: [] };
-            if (gogData.storeUrl) {
+            if (gogData.storeUrl && !gogData.storeUrl.includes('/games?query=')) {
               const gb = document.getElementById('gogStoreBtn');
               if (gb) gb.href = gogData.storeUrl;
             }

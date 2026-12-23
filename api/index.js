@@ -1183,6 +1183,7 @@ async function fetchNexardaStores(gameName = '') {
     const buildDeal = (entry, cleanUrl) => {
       if (!entry || entry.price == null || !cleanUrl) return null;
       const price = Number(entry.price);
+      if (!Number.isFinite(price) || price < 0) return null;
       const discount = Math.round(Number(entry.discount || 0));
       const retail =
         discount > 0 && discount < 100
@@ -1200,6 +1201,7 @@ async function fetchNexardaStores(gameName = '') {
     const pushRegion = (cc, code, nameRu, nameEn, cur, sym, entry) => {
       if (!entry || entry.price == null) return;
       const finalVal = Number(entry.price);
+      if (!Number.isFinite(finalVal) || finalVal < 0) return;
       const disc = Math.round(Number(entry.discount || 0));
       const initVal = disc > 0 && disc < 100 ? Number((finalVal / (1 - disc / 100)).toFixed(2)) : finalVal;
       epicRegions.push({
@@ -1244,8 +1246,9 @@ async function fetchOtherStoresPrices(appid, gameName = '', selectedCc = DEFAULT
 
   const result = { epic: null, gog: null, cheapestEver: null };
 
-  const [egdata, nexarda, cheapshark] = await Promise.allSettled([
+  const [egdata, gogDirect, nexarda, cheapshark] = await Promise.allSettled([
     fetchEgdataSummary(gameName, safeCc, isDlc),
+    fetchGogSummary(gameName, safeCc, isDlc),
     fetchNexardaStores(gameName),
     (async () => {
       const out = { epic: null, gog: null, cheapestEver: null };
@@ -1290,6 +1293,7 @@ async function fetchOtherStoresPrices(appid, gameName = '', selectedCc = DEFAULT
   ]);
 
   const eg = egdata.status === 'fulfilled' ? egdata.value : null;
+  const gogOfficial = gogDirect.status === 'fulfilled' ? gogDirect.value : null;
   const nx = nexarda.status === 'fulfilled' ? nexarda.value : null;
   const cs = cheapshark.status === 'fulfilled' ? cheapshark.value : null;
 
@@ -1300,10 +1304,14 @@ async function fetchOtherStoresPrices(appid, gameName = '', selectedCc = DEFAULT
     if (clean) epicDeal = { ...cs.epic, url: clean };
   }
 
-  let gogDeal = nx?.gog || null;
+  // Prefer official GOG catalog (clean www.gog.com URL + exact selected-region price)
+  let gogDeal = gogOfficial || nx?.gog || null;
   if (!gogDeal && cs?.gog?.url) {
     const clean = await resolveCleanStoreUrl(cs.gog.url, /gog\.com$/i);
     if (clean) gogDeal = { ...cs.gog, url: clean };
+  }
+  if (gogDeal?.url && /^https?:\/\/af\.gog\.com\//i.test(gogDeal.url)) {
+    gogDeal = { ...gogDeal, url: gogDeal.url.replace(/^https?:\/\/af\.gog\.com\//i, 'https://www.gog.com/en/') };
   }
 
   result.epic = epicDeal;
@@ -1544,24 +1552,77 @@ async function handleEpicRegionalPrices(gameName = '', offerId = '', selectedCc 
   return payload;
 }
 
-async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC) {
+async function fetchGogSummary(gameName = '', selectedCc = DEFAULT_CC, isDlc = false) {
   const cleanName = (gameName || '').trim();
-  if (!cleanName) return { found: false, regions: [] };
+  if (!cleanName) return null;
   const safeCc = normalizeCc(selectedCc);
-  const cacheKey = `gog_prices_${normalizeTitleForMatch(cleanName)}_${safeCc}`;
+  try {
+    const searchUrl = `https://catalog.gog.com/v1/catalog?limit=15&query=like%3A${encodeURIComponent(cleanName)}&countryCode=${safeCc.toUpperCase()}`;
+    const searchData = await fetchJson(searchUrl, 7000);
+    const targetNorm = normalizeTitleForMatch(cleanName);
+    const products = searchData?.products || [];
+    const exactMatches = products.filter((p) => normalizeTitleForMatch(p.title) === targetNorm);
+    if (!exactMatches.length) return null;
+
+    const product = isDlc
+      ? exactMatches.find((p) => p.productType === 'dlc') || exactMatches[0]
+      : exactMatches.find((p) => p.productType === 'game' || p.productType === 'pack') || exactMatches[0];
+    if (!product?.id || !product.storeLink) return null;
+
+    const finalMoney = product.price?.finalMoney;
+    const baseMoney = product.price?.baseMoney || finalMoney;
+    const finalVal = finalMoney?.amount != null ? Number(finalMoney.amount) : null;
+    const initVal = baseMoney?.amount != null ? Number(baseMoney.amount) : finalVal;
+    const curCode = String(finalMoney?.currency || 'USD').toUpperCase();
+    if (finalVal == null || !Number.isFinite(finalVal)) return null;
+
+    const discountPercent =
+      initVal > finalVal && initVal > 0 ? Math.round((1 - finalVal / initVal) * 100) : 0;
+
+    const ratesInfo = await getExchangeRates();
+    const rate = ratesInfo.rates[curCode] || 1;
+    const priceUsd = curCode === 'USD' ? finalVal : Number((finalVal / rate).toFixed(2));
+    const retailUsd = curCode === 'USD' ? initVal : Number((initVal / rate).toFixed(2));
+
+    return {
+      gogId: String(product.id),
+      cc: safeCc,
+      currency: curCode,
+      price: finalVal,
+      retail: initVal,
+      priceUsd,
+      retailUsd,
+      discountPercent,
+      url: product.storeLink,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC, gogIdParam = '', isDlc = false) {
+  const cleanName = (gameName || '').trim();
+  const safeCc = normalizeCc(selectedCc);
+  const directId = String(gogIdParam || '').trim();
+  if (!cleanName && !directId) return { found: false, regions: [] };
+  const cacheKey = `gog_prices_${directId || normalizeTitleForMatch(cleanName)}_${safeCc}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  let product = null;
-  try {
-    const searchUrl = `https://catalog.gog.com/v1/catalog?limit=15&query=like%3A${encodeURIComponent(cleanName)}&countryCode=US`;
-    const searchData = await fetchJson(searchUrl, 8000);
-    const targetNorm = normalizeTitleForMatch(cleanName);
-    const products = searchData?.products || [];
-    // Strict exact normalized title match so base games never match Deluxe/Ultimate/DLC editions
-    product = products.find((p) => normalizeTitleForMatch(p.title) === targetNorm) || null;
-  } catch {
-    return { found: false, regions: [] };
+  let product = directId ? { id: directId, title: cleanName, storeLink: null } : null;
+  if (!product) {
+    try {
+      const searchUrl = `https://catalog.gog.com/v1/catalog?limit=15&query=like%3A${encodeURIComponent(cleanName)}&countryCode=US`;
+      const searchData = await fetchJson(searchUrl, 8000);
+      const targetNorm = normalizeTitleForMatch(cleanName);
+      const products = searchData?.products || [];
+      const exactMatches = products.filter((p) => normalizeTitleForMatch(p.title) === targetNorm);
+      product = isDlc
+        ? exactMatches.find((p) => p.productType === 'dlc') || exactMatches[0] || null
+        : exactMatches.find((p) => p.productType === 'game' || p.productType === 'pack') || exactMatches[0] || null;
+    } catch {
+      return { found: false, regions: [] };
+    }
   }
 
   if (!product?.id) {
@@ -2151,7 +2212,12 @@ export default async function handler(req, res) {
     }
 
     if (pathname === '/api/gog/prices') {
-      const data = await handleGogRegionalPrices(searchParams.get('name') || '', ccParam);
+      const data = await handleGogRegionalPrices(
+        searchParams.get('name') || '',
+        ccParam,
+        searchParams.get('gogId') || '',
+        searchParams.get('isDlc') === '1'
+      );
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 
