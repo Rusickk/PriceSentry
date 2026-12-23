@@ -2,17 +2,16 @@ import crypto from 'node:crypto';
 
 const STORE_CC = 'md';
 const COOKIE_NAME = 'pricesentry_sid';
-const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString('hex');
+const FALLBACK_SECRET = crypto
+  .createHash('sha256')
+  .update(`pricesentry-${process.env.VERCEL_PROJECT_ID || process.env.VERCEL_PROJECT_PRODUCTION_URL || 'local-dev'}`)
+  .digest('hex');
 
 function getCookieSecret() {
   if (process.env.COOKIE_SECRET && process.env.COOKIE_SECRET.length >= 16) {
     return process.env.COOKIE_SECRET;
   }
-  if (process.env.VERCEL && !getCookieSecret._warned) {
-    console.warn('[PriceSentry] COOKIE_SECRET env var is not set! Set a strong random secret in Vercel Environment Variables.');
-    getCookieSecret._warned = true;
-  }
-  return EPHEMERAL_DEV_SECRET;
+  return FALLBACK_SECRET;
 }
 
 // In-memory TTL cache (no database needed)
@@ -949,7 +948,9 @@ export default async function handler(req, res) {
     if (pathname === '/auth/steam/callback') {
       const verifyParams = new URLSearchParams();
       for (const [k, v] of searchParams.entries()) {
-        verifyParams.set(k, v);
+        if (k.startsWith('openid.')) {
+          verifyParams.set(k, v);
+        }
       }
       verifyParams.set('openid.mode', 'check_authentication');
 
