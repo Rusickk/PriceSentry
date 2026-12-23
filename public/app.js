@@ -597,28 +597,34 @@ function setupHeroParallax() {
   const logoWrap = hero?.querySelector('.game-hero-logo-wrap');
   if (!hero || !bg || !logoWrap) return;
 
+  let targetY = 0;
+  let curY = 0;
   let rafId = null;
 
   function renderFrame() {
     rafId = null;
-    const scrollY = Math.max(0, window.scrollY || window.pageYOffset || 0);
-    const maxScroll = Math.max(hero.offsetHeight * 1.4, 520);
-    const clamped = Math.min(scrollY, maxScroll);
+    curY += (targetY - curY) * 0.14;
 
-    // Steam Library style: background lags strongly behind while logo glides upward faster
-    const bgY = clamped * 0.45;
-    const logoY = -clamped * 0.35;
+    const bgY = curY * 0.34;
+    const logoY = -curY * 0.24;
 
-    bg.style.transform = `translate3d(0, ${bgY.toFixed(1)}px, 0) scale(1.16)`;
-    logoWrap.style.transform = `translate3d(0, ${logoY.toFixed(1)}px, 0)`;
+    bg.style.transform = `translate3d(0, ${bgY.toFixed(2)}px, 0) scale(1.14)`;
+    logoWrap.style.transform = `translate3d(0, ${logoY.toFixed(2)}px, 0)`;
+
+    if (Math.abs(targetY - curY) > 0.25) {
+      rafId = requestAnimationFrame(renderFrame);
+    }
   }
 
   function onScroll() {
+    const scrollY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+    const maxScroll = Math.max(hero.offsetHeight * 1.4, 520);
+    targetY = Math.min(scrollY, maxScroll);
     if (!rafId) rafId = requestAnimationFrame(renderFrame);
   }
 
   window.addEventListener('scroll', onScroll, { passive: true });
-  renderFrame();
+  onScroll();
 
   state.heroParallaxCleanup = () => {
     if (rafId) cancelAnimationFrame(rafId);
