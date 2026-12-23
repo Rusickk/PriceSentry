@@ -205,8 +205,8 @@ async function fetchSteamLogoInfo(appid) {
     const logoPosition = pos?.pinned_position
       ? {
           pinned: String(pos.pinned_position),
-          widthPct: Math.min(85, Math.max(15, Number(pos.width_pct) || 45)),
-          heightPct: Math.min(85, Math.max(15, Number(pos.height_pct) || 55)),
+          widthPct: Math.min(46, Math.max(22, Number(pos.width_pct) || 40)),
+          heightPct: Math.min(52, Math.max(28, Number(pos.height_pct) || 45)),
         }
       : null;
 
