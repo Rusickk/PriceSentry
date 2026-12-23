@@ -1236,14 +1236,16 @@ async function fetchNexardaStores(gameName = '') {
   }
 }
 
-async function fetchOtherStoresPrices(appid, gameName = '') {
-  const cacheKey = `other_stores_${appid}`;
+async function fetchOtherStoresPrices(appid, gameName = '', selectedCc = DEFAULT_CC, isDlc = false) {
+  const safeCc = normalizeCc(selectedCc);
+  const cacheKey = `other_stores_${appid}_${safeCc}_${isDlc ? 'dlc' : 'base'}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
   const result = { epic: null, gog: null, cheapestEver: null };
 
-  const [nexarda, cheapshark] = await Promise.allSettled([
+  const [egdata, nexarda, cheapshark] = await Promise.allSettled([
+    fetchEgdataSummary(gameName, safeCc, isDlc),
     fetchNexardaStores(gameName),
     (async () => {
       const out = { epic: null, gog: null, cheapestEver: null };
@@ -1287,11 +1289,12 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
     })(),
   ]);
 
+  const eg = egdata.status === 'fulfilled' ? egdata.value : null;
   const nx = nexarda.status === 'fulfilled' ? nexarda.value : null;
   const cs = cheapshark.status === 'fulfilled' ? cheapshark.value : null;
 
-  // Resolve clean direct URLs for CheapShark fallback too (no affiliate redirects)
-  let epicDeal = nx?.epic || null;
+  // Prefer EGData (exact regional price for user's selected region + 14-region table)
+  let epicDeal = eg || nx?.epic || null;
   if (!epicDeal && cs?.epic?.url) {
     const clean = await resolveCleanStoreUrl(cs.epic.url, /epicgames\.com$/i);
     if (clean) epicDeal = { ...cs.epic, url: clean };
@@ -1317,6 +1320,228 @@ function normalizeTitleForMatch(str = '') {
     .replace(/[®™©:–—\-_'’`.,!?]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function getEgdataApiKey() {
+  return (process.env.EGDATA_API_KEY || '').trim();
+}
+
+async function egdataFetchJson(apiPath, timeoutMs = 7000) {
+  const apiKey = getEgdataApiKey();
+  if (!apiKey) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`https://api.egdata.app${apiPath}`, {
+      signal: controller.signal,
+      headers: {
+        'X-API-Key': apiKey,
+        Accept: 'application/json',
+        'User-Agent': 'PriceSentry/1.0',
+      },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildEpicStoreUrlFromOffer(offer) {
+  const mappingSlug = Array.isArray(offer?.offerMappings)
+    ? offer.offerMappings.find((m) => m?.pageSlug)?.pageSlug
+    : null;
+  const rawSlug = mappingSlug || offer?.productSlug || offer?.urlSlug || '';
+  const cleanSlug = String(rawSlug).replace(/^\/+/, '').replace(/\/home$/i, '').trim();
+  if (!cleanSlug) return null;
+  return `https://store.epicgames.com/p/${cleanSlug}`;
+}
+
+function parseEgdataPricePayload(priceData) {
+  const d = priceData?.data || priceData;
+  if (!d || d.discountPrice == null || d.originalPrice == null) return null;
+  const precision = Number.isFinite(Number(d.precision)) ? Number(d.precision) : 2;
+  const divisor = 10 ** precision;
+  const finalVal = Number(d.discountPrice) / divisor;
+  const initVal = Number(d.originalPrice) / divisor;
+  if (!Number.isFinite(finalVal) || !Number.isFinite(initVal)) return null;
+  const currency = String(d.currencyCode || d.price?.currencyCode || 'USD').toUpperCase();
+  const discountPercent =
+    initVal > finalVal && initVal > 0 ? Math.round((1 - finalVal / initVal) * 100) : 0;
+  const fmt = (val) => {
+    const num = precision === 0 ? String(Math.round(val)) : val.toFixed(2);
+    if (currency === 'USD') return `$${num}`;
+    if (currency === 'EUR') return `€${num}`;
+    if (currency === 'GBP') return `£${num}`;
+    return `${num} ${currency}`;
+  };
+  return {
+    currency,
+    initial: initVal,
+    final: finalVal,
+    discountPercent,
+    initialFormatted: discountPercent > 0 ? fmt(initVal) : '',
+    finalFormatted: fmt(finalVal),
+  };
+}
+
+async function findEgdataOffer(gameName = '', cc = DEFAULT_CC, isDlc = false) {
+  const cleanName = (gameName || '').trim();
+  if (!cleanName || !getEgdataApiKey()) return null;
+  const search = await egdataFetchJson(
+    `/v1/search?title=${encodeURIComponent(cleanName)}&country=${cc.toUpperCase()}&limit=12`,
+    7000
+  );
+  const items = Array.isArray(search?.data) ? search.data : [];
+  const targetNorm = normalizeTitleForMatch(cleanName);
+  const exactMatches = items.filter((it) => normalizeTitleForMatch(it?.title) === targetNorm);
+  if (!exactMatches.length) return null;
+
+  const preferred = isDlc
+    ? exactMatches.find((it) => it.offerType === 'DLC' || it.offerType === 'ADD_ON') || exactMatches[0]
+    : exactMatches.find((it) => it.offerType === 'BASE_GAME') ||
+      exactMatches.find((it) => !['DLC', 'ADD_ON', 'CONSUMABLE', 'DIGITAL_EXTRA', 'OTHERS'].includes(it.offerType)) ||
+      null;
+
+  if (!preferred?.id) return null;
+  const detail = await egdataFetchJson(`/v1/offers/${encodeURIComponent(preferred.id)}?country=${cc.toUpperCase()}`, 7000);
+  const offer = detail?.data || detail || preferred;
+  const storeUrl = buildEpicStoreUrlFromOffer(offer);
+  return {
+    id: preferred.id,
+    title: offer.title || preferred.title,
+    offerType: offer.offerType || preferred.offerType,
+    storeUrl,
+  };
+}
+
+async function fetchEgdataSummary(gameName = '', selectedCc = DEFAULT_CC, isDlc = false) {
+  if (!getEgdataApiKey()) return null;
+  const offer = await findEgdataOffer(gameName, selectedCc, isDlc);
+  if (!offer?.id || !offer.storeUrl) return null;
+
+  const [selPriceRaw, usPriceRaw, ratesInfo] = await Promise.all([
+    egdataFetchJson(`/v1/offers/${encodeURIComponent(offer.id)}/price?country=${selectedCc.toUpperCase()}`, 6000),
+    selectedCc.toUpperCase() === 'US'
+      ? Promise.resolve(null)
+      : egdataFetchJson(`/v1/offers/${encodeURIComponent(offer.id)}/price?country=US`, 6000),
+    getExchangeRates(),
+  ]);
+
+  const selPrice = parseEgdataPricePayload(selPriceRaw);
+  const usPrice = selectedCc.toUpperCase() === 'US' ? selPrice : parseEgdataPricePayload(usPriceRaw);
+  const picked = selPrice || usPrice;
+  if (!picked) return null;
+
+  const rate = ratesInfo.rates[picked.currency] || 1;
+  const priceUsd = picked.currency === 'USD' ? picked.final : Number((picked.final / rate).toFixed(2));
+  const retailUsd = picked.currency === 'USD' ? picked.initial : Number((picked.initial / rate).toFixed(2));
+
+  return {
+    offerId: offer.id,
+    cc: selPrice ? selectedCc : 'us',
+    currency: picked.currency,
+    price: picked.final,
+    retail: picked.initial,
+    priceUsd,
+    retailUsd,
+    discountPercent: picked.discountPercent,
+    url: offer.storeUrl,
+    hasRegionalApi: true,
+  };
+}
+
+async function handleEpicRegionalPrices(gameName = '', offerId = '', selectedCc = DEFAULT_CC, isDlc = false) {
+  const safeCc = normalizeCc(selectedCc);
+  if (!getEgdataApiKey()) {
+    return { found: false, regions: [] };
+  }
+
+  const cleanName = (gameName || '').trim();
+  const cacheKey = `epic_prices_${offerId || normalizeTitleForMatch(cleanName)}_${safeCc}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  let resolvedId = (offerId || '').trim();
+  let storeUrl = null;
+  let title = cleanName;
+
+  if (!resolvedId) {
+    const foundOffer = await findEgdataOffer(cleanName, safeCc, isDlc);
+    if (!foundOffer?.id) {
+      const notFound = { found: false, regions: [] };
+      setCached(cacheKey, notFound, 30 * 60 * 1000);
+      return notFound;
+    }
+    resolvedId = foundOffer.id;
+    storeUrl = foundOffer.storeUrl;
+    title = foundOffer.title;
+  } else {
+    const detail = await egdataFetchJson(`/v1/offers/${encodeURIComponent(resolvedId)}?country=${safeCc.toUpperCase()}`, 6000);
+    const offer = detail?.data || detail;
+    if (offer) {
+      storeUrl = buildEpicStoreUrlFromOffer(offer);
+      title = offer.title || title;
+    }
+  }
+
+  const targetRegions = [...TABLE_REGIONS];
+  if (!targetRegions.some((r) => r.cc === safeCc) && REGION_MAP.has(safeCc)) {
+    targetRegions.unshift(REGION_MAP.get(safeCc));
+  }
+
+  const [ratesInfo, ...regionResults] = await Promise.all([
+    getExchangeRates(),
+    ...targetRegions.map(async (region) => {
+      try {
+        const raw = await egdataFetchJson(
+          `/v1/offers/${encodeURIComponent(resolvedId)}/price?country=${region.cc.toUpperCase()}`,
+          7000
+        );
+        const parsed = parseEgdataPricePayload(raw);
+        if (!parsed) {
+          return { ...region, status: 'unavailable', price: null };
+        }
+        return {
+          ...region,
+          status: 'ok',
+          price: parsed,
+        };
+      } catch {
+        return { ...region, status: 'unavailable', price: null };
+      }
+    }),
+  ]);
+
+  const rates = ratesInfo.rates;
+  const enriched = regionResults.map((row) => {
+    if (row.status !== 'ok' || !row.price) return { ...row, priceUsd: null };
+    const rate = rates[row.price.currency];
+    const priceUsd = rate ? Number((row.price.final / rate).toFixed(2)) : null;
+    return { ...row, priceUsd };
+  });
+
+  const payload = {
+    found: enriched.some((r) => r.status === 'ok'),
+    offerId: resolvedId,
+    title,
+    storeUrl,
+    regions: enriched,
+    rates: {
+      USD: 1,
+      MDL: rates.MDL || FALLBACK_RATES_USD.MDL,
+      EUR: rates.EUR || FALLBACK_RATES_USD.EUR,
+      RUB: rates.RUB || FALLBACK_RATES_USD.RUB,
+      UAH: rates.UAH || FALLBACK_RATES_USD.UAH,
+      KZT: rates.KZT || FALLBACK_RATES_USD.KZT,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+
+  setCached(cacheKey, payload, 30 * 60 * 1000);
+  return payload;
 }
 
 async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC) {
@@ -1427,9 +1652,9 @@ async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC) {
   return payload;
 }
 
-async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC, gameName = '') {
+async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC, gameName = '', isDlc = false) {
   const safeCc = normalizeCc(selectedCc);
-  const cacheKey = `prices_${appid}_${safeCc}`;
+  const cacheKey = `prices_${appid}_${safeCc}_${isDlc ? 'dlc' : 'base'}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
@@ -1440,7 +1665,7 @@ async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC, gameName = '
 
   const [ratesInfo, otherStores, ...regionResults] = await Promise.all([
     getExchangeRates(),
-    fetchOtherStoresPrices(appid, gameName),
+    fetchOtherStoresPrices(appid, gameName, safeCc, isDlc),
     ...targetRegions.map(async (region) => {
       try {
         const payload = JSON.stringify({
@@ -1930,6 +2155,16 @@ export default async function handler(req, res) {
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 
+    if (pathname === '/api/epic/prices') {
+      const data = await handleEpicRegionalPrices(
+        searchParams.get('name') || '',
+        searchParams.get('offerId') || '',
+        ccParam,
+        searchParams.get('isDlc') === '1'
+      );
+      return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
+    }
+
     const historyMatch = pathname.match(/^\/api\/game\/(\d+)\/players-history$/);
     if (historyMatch) {
       const data = await handlePlayersHistory(historyMatch[1]);
@@ -1938,7 +2173,12 @@ export default async function handler(req, res) {
 
     const pricesMatch = pathname.match(/^\/api\/game\/(\d+)\/prices$/);
     if (pricesMatch) {
-      const data = await handleRegionalPrices(pricesMatch[1], ccParam, searchParams.get('name') || '');
+      const data = await handleRegionalPrices(
+        pricesMatch[1],
+        ccParam,
+        searchParams.get('name') || '',
+        searchParams.get('isDlc') === '1'
+      );
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 

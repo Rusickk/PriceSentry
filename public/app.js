@@ -2271,7 +2271,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, v: '3' })}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, isDlc: game.isDlc ? '1' : '0', v: '4' })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -2288,6 +2288,8 @@ async function loadRegionalPrices(game) {
     return;
   }
 
+  let epicData = null;
+  let epicLoading = false;
   let gogData = null;
   let gogLoading = false;
   const openState = { steam: false, epic: false, gog: false };
@@ -2409,11 +2411,21 @@ async function loadRegionalPrices(game) {
         })
       : `<span class="store-acc-sub">${escapeHtml(t('noPriceFound'))}</span>`;
 
-    const epicHeaderPrice = stores.epic
+    const currentEpicRow = epicData?.regions?.find((r) => r.cc === state.cc && r.status === 'ok' && r.price);
+    const epicHeaderPrice = currentEpicRow
       ? renderSteamPriceTag({
-          originalPrice: Math.round(stores.epic.retailUsd * 100),
-          finalPrice: Math.round(stores.epic.priceUsd * 100),
-          currency: 'USD',
+          originalPrice: Math.round(currentEpicRow.price.initial * 100),
+          finalPrice: Math.round(currentEpicRow.price.final * 100),
+          currency: currentEpicRow.price.currency,
+          discountPercent: currentEpicRow.price.discountPercent,
+          inline: true,
+          small: true,
+        })
+      : stores.epic
+      ? renderSteamPriceTag({
+          originalPrice: Math.round((stores.epic.retail ?? stores.epic.retailUsd) * 100),
+          finalPrice: Math.round((stores.epic.price ?? stores.epic.priceUsd) * 100),
+          currency: stores.epic.currency || 'USD',
           discountPercent: stores.epic.discountPercent,
           inline: true,
           small: true,
@@ -2443,15 +2455,23 @@ async function loadRegionalPrices(game) {
 
     const steamBodyHtml = buildRegionsTableHtml(priceData.regions, priceData.rates, targetCur, sortMode, t('colSteamPrice'));
 
-    let epicBodyHtml = '';
-    if (stores.epic?.regions?.length) {
-      const epicRegionsEnriched = stores.epic.regions.map((r) => {
-        const rate = priceData.rates?.[r.currency] || (r.currency === 'GBP' ? 0.79 : 1);
-        return { ...r, priceUsd: Number((r.price.final / rate).toFixed(2)) };
-      });
-      epicBodyHtml = buildRegionsTableHtml(epicRegionsEnriched, priceData.rates, targetCur, sortMode, 'Epic Games');
-    } else if (stores.epic) {
-      epicBodyHtml = `<p class="store-acc-note"><strong>$${stores.epic.priceUsd.toFixed(2)} USD</strong> (${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))})</p>`;
+    let epicBodyHtml = `<div class="skeleton" style="height: 180px;"></div>`;
+    if (epicData) {
+      if (epicData.found && epicData.regions?.some((r) => r.status === 'ok')) {
+        epicBodyHtml = buildRegionsTableHtml(epicData.regions, epicData.rates, targetCur, sortMode, 'Epic Games');
+      } else {
+        epicBodyHtml = `<p class="store-acc-note" style="margin:0;">${escapeHtml(t('noPriceFound'))}</p>`;
+      }
+    } else if (!stores.epic?.hasRegionalApi) {
+      if (stores.epic?.regions?.length) {
+        const epicRegionsEnriched = stores.epic.regions.map((r) => {
+          const rate = priceData.rates?.[r.currency] || (r.currency === 'GBP' ? 0.79 : 1);
+          return { ...r, priceUsd: Number((r.price.final / rate).toFixed(2)) };
+        });
+        epicBodyHtml = buildRegionsTableHtml(epicRegionsEnriched, priceData.rates, targetCur, sortMode, 'Epic Games');
+      } else if (stores.epic) {
+        epicBodyHtml = `<p class="store-acc-note"><strong>$${stores.epic.priceUsd.toFixed(2)} USD</strong> (${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))})</p>`;
+      }
     }
 
     let gogBodyHtml = `<div class="skeleton" style="height: 180px;"></div>`;
@@ -2532,6 +2552,29 @@ async function loadRegionalPrices(game) {
         const storeKey = acc.dataset.store;
         openState[storeKey] = !openState[storeKey];
         acc.classList.toggle('open', openState[storeKey]);
+
+        if (storeKey === 'epic' && openState.epic && stores.epic?.hasRegionalApi && !epicData && !epicLoading) {
+          epicLoading = true;
+          try {
+            const res = await fetch(
+              `/api/epic/prices?${apiParams({
+                name: game.name,
+                offerId: stores.epic.offerId || '',
+                isDlc: game.isDlc ? '1' : '0',
+              })}`
+            );
+            epicData = res.ok ? await res.json() : { found: false, regions: [] };
+            if (epicData.storeUrl) {
+              const eb = document.getElementById('epicStoreBtn');
+              if (eb) eb.href = epicData.storeUrl;
+            }
+          } catch {
+            epicData = { found: false, regions: [] };
+          } finally {
+            epicLoading = false;
+            renderTable();
+          }
+        }
 
         if (storeKey === 'gog' && openState.gog && !gogData && !gogLoading) {
           gogLoading = true;
