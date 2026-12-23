@@ -91,6 +91,12 @@ const I18N = {
     historicalLow: 'Минимум за всё время',
     storeRegionLabel: 'Регион',
     storeUsdGlobal: 'USD (глобально)',
+    clickToExpand: 'Развернуть таблицу по регионам',
+    noPriceFound: 'Нет цены',
+    epicRegionalNote: 'Epic Games закрыт Cloudflare, поэтому без API-ключей доступна глобальная цена в USD. Нажми ниже, чтобы открыть игру в Epic Games Store.',
+    gogNotFound: 'Эта игра не найдена в каталоге GOG.',
+    openInEpic: 'Открыть в Epic Games',
+    openInGog: 'Открыть в GOG',
     colLang: 'Язык',
     colUiSubs: 'Интерфейс и субтитры',
     colAudio: 'Озвучка',
@@ -190,6 +196,12 @@ const I18N = {
     historicalLow: 'Historical low',
     storeRegionLabel: 'Region',
     storeUsdGlobal: 'USD (global)',
+    clickToExpand: 'Expand regional table',
+    noPriceFound: 'No price',
+    epicRegionalNote: 'Epic Games blocks direct datacenter requests via Cloudflare, so only global USD is available without API keys.',
+    gogNotFound: 'This game was not found in the GOG catalog.',
+    openInEpic: 'Open in Epic Games',
+    openInGog: 'Open in GOG',
     colLang: 'Language',
     colUiSubs: 'Interface & Subtitles',
     colAudio: 'Full Audio',
@@ -436,6 +448,10 @@ const ICONS = {
   navReq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>',
   navLang: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
   navReviews: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  chevronDown: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  storeSteam: '<svg class="store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="9" r="3"/><circle cx="7" cy="17" r="2.5"/><path d="m12.8 11.2-3.9 3.9"/><circle cx="12" cy="12" r="9.5"/></svg>',
+  storeEpic: '<svg class="store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v13l-7 5-7-5V3Z"/><path d="M9 8h6M9 12h4M9 16h6"/></svg>',
+  storeGog: '<svg class="store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="12" r="2"/><circle cx="15.5" cy="12" r="2"/></svg>',
 };
 
 const CURRENCY_SYMBOLS = {
@@ -1580,10 +1596,18 @@ async function renderGamePage(appid) {
               ${metaHtml}
               ${game.releaseDate?.date ? `<span class="stat-badge">${escapeHtml(t('releaseDate'))}: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
             </div>
-            <div class="spotlight-actions">
-              <a class="btn btn-primary" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
-                <span>${escapeHtml(t('openInSteam'))}</span>
-                ${ICONS.externalLink}
+            <div class="store-btns-row">
+              <a class="store-btn store-btn--steam" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
+                ${ICONS.storeSteam}
+                <span>Steam</span>
+              </a>
+              <a class="store-btn" id="epicStoreBtn" href="https://store.epicgames.com/browse?q=${encodeURIComponent(game.name)}" target="_blank" rel="noopener noreferrer">
+                ${ICONS.storeEpic}
+                <span>Epic Games</span>
+              </a>
+              <a class="store-btn" id="gogStoreBtn" href="https://www.gog.com/en/games?query=${encodeURIComponent(game.name)}" target="_blank" rel="noopener noreferrer">
+                ${ICONS.storeGog}
+                <span>GOG</span>
               </a>
             </div>
           </div>
@@ -2264,16 +2288,15 @@ async function loadRegionalPrices(game) {
     return;
   }
 
-  function renderTable() {
-    const targetCur = currencySelect.value;
-    state.compareCurrency = targetCur;
-    localStorage.setItem('steamhub_currency', targetCur);
+  let gogData = null;
+  let gogLoading = false;
+  const openState = { steam: false, epic: false, gog: false };
 
-    const sortMode = sortSelect.value;
-    const validPrices = priceData.regions.filter((r) => r.status === 'ok' && r.priceUsd != null);
+  function buildRegionsTableHtml(regionsList, rates, targetCur, sortMode, storeHeaderLabel) {
+    const validPrices = regionsList.filter((r) => r.status === 'ok' && r.priceUsd != null);
     const minUsd = validPrices.length ? Math.min(...validPrices.map((r) => r.priceUsd)) : null;
 
-    const sorted = [...priceData.regions].sort((a, b) => {
+    const sorted = [...regionsList].sort((a, b) => {
       const aName = getRegionDisplayName(a);
       const bName = getRegionDisplayName(b);
       if (sortMode === 'region') return aName.localeCompare(bName, getLocaleCode());
@@ -2285,63 +2308,13 @@ async function loadRegionalPrices(game) {
       return sortMode === 'expensive' ? b.priceUsd - a.priceUsd : a.priceUsd - b.priceUsd;
     });
 
-    const stores = priceData.stores || {};
-    const storeCards = [];
-
-    if (stores.epic) {
-      storeCards.push(`
-        <a class="store-card" href="${escapeHtml(stores.epic.url)}" target="_blank" rel="noopener noreferrer">
-          <div class="store-card-left">
-            <span class="store-card-name">Epic Games ${ICONS.externalLink}</span>
-            <span class="store-card-sub">${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))}</span>
-          </div>
-          ${renderSteamPriceTag({
-            originalPrice: Math.round(stores.epic.retailUsd * 100),
-            finalPrice: Math.round(stores.epic.priceUsd * 100),
-            currency: 'USD',
-            discountPercent: stores.epic.discountPercent,
-            inline: true,
-            small: true,
-          })}
-        </a>`);
-    }
-
-    if (stores.gog) {
-      storeCards.push(`
-        <a class="store-card" href="${escapeHtml(stores.gog.url)}" target="_blank" rel="noopener noreferrer">
-          <div class="store-card-left">
-            <span class="store-card-name">GOG ${ICONS.externalLink}</span>
-            <span class="store-card-sub">${escapeHtml(formatConverted(stores.gog.priceUsd, targetCur, priceData.rates))}</span>
-          </div>
-          ${renderSteamPriceTag({
-            originalPrice: Math.round(stores.gog.retailUsd * 100),
-            finalPrice: Math.round(stores.gog.priceUsd * 100),
-            currency: 'USD',
-            discountPercent: stores.gog.discountPercent,
-            inline: true,
-            small: true,
-          })}
-        </a>`);
-    }
-
-    const lowStr =
-      stores.cheapestEver?.priceUsd != null
-        ? ` · ${t('historicalLow')}: ${formatConverted(stores.cheapestEver.priceUsd, targetCur, priceData.rates)}`
-        : '';
-
-    subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validPrices.length}${lowStr}`;
-
-    const storeStripHtml =
-      storeCards.length > 0 ? `<div class="store-compare-grid">${storeCards.join('')}</div>` : '';
-
-    container.innerHTML = `
-      ${storeStripHtml}
+    return `
       <div class="table-wrap">
         <table class="prices-table">
           <thead>
             <tr>
               <th>${escapeHtml(t('colRegion'))}</th>
-              <th>${escapeHtml(t('colSteamPrice'))}</th>
+              <th>${escapeHtml(storeHeaderLabel)}</th>
               <th>${escapeHtml(t('colDiscount'))}</th>
               <th>${escapeHtml(t('colInCurrency'))} ${escapeHtml(targetCur)}</th>
             </tr>
@@ -2383,14 +2356,192 @@ async function loadRegionalPrices(game) {
                     <td>
                       ${r.price.discountPercent > 0 ? `<span class="discount-tag">-${r.price.discountPercent}%</span>` : '<span style="color: var(--text-dim);">—</span>'}
                     </td>
-                    <td><strong>${formatConverted(r.priceUsd, targetCur, priceData.rates)}</strong></td>
+                    <td><strong>${formatConverted(r.priceUsd, targetCur, rates)}</strong></td>
                   </tr>`;
               })
               .join('')}
           </tbody>
         </table>
+      </div>`;
+  }
+
+  // Upgrade top Epic / GOG store button links if direct URLs were found
+  if (priceData.stores?.epic?.url) {
+    const eb = document.getElementById('epicStoreBtn');
+    if (eb) eb.href = priceData.stores.epic.url;
+  }
+  if (priceData.stores?.gog?.url) {
+    const gb = document.getElementById('gogStoreBtn');
+    if (gb) gb.href = priceData.stores.gog.url;
+  }
+
+  function renderTable() {
+    const targetCur = currencySelect.value;
+    state.compareCurrency = targetCur;
+    localStorage.setItem('steamhub_currency', targetCur);
+
+    const sortMode = sortSelect.value;
+    const validSteam = priceData.regions.filter((r) => r.status === 'ok' && r.priceUsd != null);
+    const stores = priceData.stores || {};
+
+    const lowStr =
+      stores.cheapestEver?.priceUsd != null
+        ? ` · ${t('historicalLow')}: ${formatConverted(stores.cheapestEver.priceUsd, targetCur, priceData.rates)}`
+        : '';
+
+    subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validSteam.length}${lowStr}`;
+
+    const currentSteamRow = priceData.regions.find((r) => r.cc === state.cc && r.status === 'ok' && r.price) || validSteam[0];
+    const steamHeaderPrice = currentSteamRow
+      ? renderSteamPriceTag({
+          originalPrice: Math.round(currentSteamRow.price.initial * 100),
+          finalPrice: Math.round(currentSteamRow.price.final * 100),
+          currency: currentSteamRow.price.currency,
+          discountPercent: currentSteamRow.price.discountPercent,
+          inline: true,
+          small: true,
+        })
+      : `<span class="store-acc-sub">${escapeHtml(t('noPriceFound'))}</span>`;
+
+    const epicHeaderPrice = stores.epic
+      ? renderSteamPriceTag({
+          originalPrice: Math.round(stores.epic.retailUsd * 100),
+          finalPrice: Math.round(stores.epic.priceUsd * 100),
+          currency: 'USD',
+          discountPercent: stores.epic.discountPercent,
+          inline: true,
+          small: true,
+        })
+      : `<span class="store-acc-sub">${escapeHtml(t('noPriceFound'))}</span>`;
+
+    const currentGogRow = gogData?.regions?.find((r) => r.cc === state.cc && r.status === 'ok' && r.price);
+    const gogHeaderPrice = currentGogRow
+      ? renderSteamPriceTag({
+          originalPrice: Math.round(currentGogRow.price.initial * 100),
+          finalPrice: Math.round(currentGogRow.price.final * 100),
+          currency: currentGogRow.price.currency,
+          discountPercent: currentGogRow.price.discountPercent,
+          inline: true,
+          small: true,
+        })
+      : stores.gog
+      ? renderSteamPriceTag({
+          originalPrice: Math.round(stores.gog.retailUsd * 100),
+          finalPrice: Math.round(stores.gog.priceUsd * 100),
+          currency: 'USD',
+          discountPercent: stores.gog.discountPercent,
+          inline: true,
+          small: true,
+        })
+      : `<span class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</span>`;
+
+    const steamBodyHtml = buildRegionsTableHtml(priceData.regions, priceData.rates, targetCur, sortMode, t('colSteamPrice'));
+
+    const epicUrl = stores.epic?.url || `https://store.epicgames.com/browse?q=${encodeURIComponent(game.name)}`;
+    const epicBodyHtml = `
+      <p class="store-acc-note">${escapeHtml(t('epicRegionalNote'))}</p>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <div>${
+          stores.epic
+            ? `<strong>$${stores.epic.priceUsd.toFixed(2)} USD</strong> (${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))})`
+            : `<span style="color:var(--text-dim);">${escapeHtml(t('noPriceFound'))}</span>`
+        }</div>
+        <a class="store-btn" href="${escapeHtml(epicUrl)}" target="_blank" rel="noopener noreferrer">
+          ${ICONS.storeEpic}
+          <span>${escapeHtml(t('openInEpic'))}</span>
+        </a>
       </div>
     `;
+
+    let gogBodyHtml = `<div class="skeleton" style="height: 180px;"></div>`;
+    if (gogData) {
+      if (gogData.found && gogData.regions?.some((r) => r.status === 'ok')) {
+        gogBodyHtml = buildRegionsTableHtml(gogData.regions, gogData.rates, targetCur, sortMode, 'GOG');
+      } else {
+        gogBodyHtml = `<p class="store-acc-note" style="margin:0;">${escapeHtml(t('gogNotFound'))}</p>`;
+      }
+    }
+
+    container.innerHTML = `
+      <div class="store-accordions">
+        <div class="store-acc ${openState.steam ? 'open' : ''}" data-store="steam">
+          <button class="store-acc-header" type="button">
+            <div class="store-acc-left">
+              ${ICONS.storeSteam}
+              <div>
+                <div class="store-acc-title">Steam</div>
+                <div class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</div>
+              </div>
+            </div>
+            <div class="store-acc-right">
+              ${steamHeaderPrice}
+              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
+            </div>
+          </button>
+          <div class="store-acc-body">${steamBodyHtml}</div>
+        </div>
+
+        <div class="store-acc ${openState.epic ? 'open' : ''}" data-store="epic">
+          <button class="store-acc-header" type="button">
+            <div class="store-acc-left">
+              ${ICONS.storeEpic}
+              <div>
+                <div class="store-acc-title">Epic Games</div>
+                <div class="store-acc-sub">${stores.epic ? escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates)) : escapeHtml(t('clickToExpand'))}</div>
+              </div>
+            </div>
+            <div class="store-acc-right">
+              ${epicHeaderPrice}
+              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
+            </div>
+          </button>
+          <div class="store-acc-body">${epicBodyHtml}</div>
+        </div>
+
+        <div class="store-acc ${openState.gog ? 'open' : ''}" data-store="gog">
+          <button class="store-acc-header" type="button">
+            <div class="store-acc-left">
+              ${ICONS.storeGog}
+              <div>
+                <div class="store-acc-title">GOG</div>
+                <div class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</div>
+              </div>
+            </div>
+            <div class="store-acc-right">
+              ${gogHeaderPrice}
+              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
+            </div>
+          </button>
+          <div class="store-acc-body">${gogBodyHtml}</div>
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll('.store-acc-header').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const acc = btn.closest('.store-acc');
+        const storeKey = acc.dataset.store;
+        openState[storeKey] = !openState[storeKey];
+        acc.classList.toggle('open', openState[storeKey]);
+
+        if (storeKey === 'gog' && openState.gog && !gogData && !gogLoading) {
+          gogLoading = true;
+          try {
+            const res = await fetch(`/api/gog/prices?${apiParams({ name: game.name })}`);
+            gogData = res.ok ? await res.json() : { found: false, regions: [] };
+            if (gogData.storeUrl) {
+              const gb = document.getElementById('gogStoreBtn');
+              if (gb) gb.href = gogData.storeUrl;
+            }
+          } catch {
+            gogData = { found: false, regions: [] };
+          } finally {
+            gogLoading = false;
+            renderTable();
+          }
+        }
+      });
+    });
   }
 
   currencySelect.addEventListener('change', renderTable);

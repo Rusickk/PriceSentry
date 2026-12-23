@@ -1159,6 +1159,124 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
   return result;
 }
 
+function normalizeTitleForMatch(str = '') {
+  return String(str)
+    .toLowerCase()
+    .replace(/[®™©:–—\-_'’`.,!?]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC) {
+  const cleanName = (gameName || '').trim();
+  if (!cleanName) return { found: false, regions: [] };
+  const safeCc = normalizeCc(selectedCc);
+  const cacheKey = `gog_prices_${normalizeTitleForMatch(cleanName)}_${safeCc}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  let product = null;
+  try {
+    const searchUrl = `https://catalog.gog.com/v1/catalog?limit=15&query=like%3A${encodeURIComponent(cleanName)}&countryCode=US`;
+    const searchData = await fetchJson(searchUrl, 8000);
+    const targetNorm = normalizeTitleForMatch(cleanName);
+    const products = searchData?.products || [];
+    product =
+      products.find((p) => normalizeTitleForMatch(p.title) === targetNorm) ||
+      products.find((p) => normalizeTitleForMatch(p.title).startsWith(targetNorm) && p.productType === 'game') ||
+      null;
+  } catch {
+    return { found: false, regions: [] };
+  }
+
+  if (!product?.id) {
+    const notFound = { found: false, regions: [] };
+    setCached(cacheKey, notFound, 30 * 60 * 1000);
+    return notFound;
+  }
+
+  const targetRegions = [...TABLE_REGIONS];
+  if (!targetRegions.some((r) => r.cc === safeCc) && REGION_MAP.has(safeCc)) {
+    targetRegions.unshift(REGION_MAP.get(safeCc));
+  }
+
+  const [ratesInfo, ...regionResults] = await Promise.all([
+    getExchangeRates(),
+    ...targetRegions.map(async (region) => {
+      try {
+        const data = await fetchJson(
+          `https://api.gog.com/products/${product.id}/prices?countryCode=${region.cc.toUpperCase()}`,
+          7000
+        );
+        const prices = data?._embedded?.prices || [];
+        const picked =
+          prices.find((p) => p.currency?.code === region.currency) ||
+          prices.find((p) => p.currency?.code === 'USD') ||
+          prices[0];
+        if (!picked || !picked.finalPrice) {
+          return { ...region, status: 'unavailable', price: null };
+        }
+        const curCode = picked.currency?.code || 'USD';
+        const finalCents = Number(String(picked.finalPrice).split(' ')[0]);
+        const baseCents = Number(String(picked.basePrice || picked.finalPrice).split(' ')[0]);
+        if (!Number.isFinite(finalCents)) {
+          return { ...region, status: 'unavailable', price: null };
+        }
+        const discountPercent =
+          baseCents > finalCents && baseCents > 0
+            ? Math.round((1 - finalCents / baseCents) * 100)
+            : 0;
+        const fmt = (cents) => {
+          const val = (cents / 100).toFixed(cents % 100 === 0 && cents >= 10000 ? 0 : 2);
+          return `${val} ${curCode}`;
+        };
+        return {
+          ...region,
+          status: 'ok',
+          price: {
+            currency: curCode,
+            initial: baseCents / 100,
+            final: finalCents / 100,
+            discountPercent,
+            initialFormatted: discountPercent > 0 ? fmt(baseCents) : '',
+            finalFormatted: fmt(finalCents),
+          },
+        };
+      } catch {
+        return { ...region, status: 'unavailable', price: null };
+      }
+    }),
+  ]);
+
+  const rates = ratesInfo.rates;
+  const enriched = regionResults.map((row) => {
+    if (row.status !== 'ok' || !row.price) return { ...row, priceUsd: null };
+    const rate = rates[row.price.currency];
+    const priceUsd = rate ? Number((row.price.final / rate).toFixed(2)) : null;
+    return { ...row, priceUsd };
+  });
+
+  const payload = {
+    found: true,
+    gogId: product.id,
+    title: product.title,
+    storeUrl: product.storeLink || `https://www.gog.com/en/games?query=${encodeURIComponent(cleanName)}`,
+    regions: enriched,
+    rates: {
+      USD: 1,
+      MDL: rates.MDL || FALLBACK_RATES_USD.MDL,
+      EUR: rates.EUR || FALLBACK_RATES_USD.EUR,
+      RUB: rates.RUB || FALLBACK_RATES_USD.RUB,
+      UAH: rates.UAH || FALLBACK_RATES_USD.UAH,
+      KZT: rates.KZT || FALLBACK_RATES_USD.KZT,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+
+  setCached(cacheKey, payload, 30 * 60 * 1000);
+  return payload;
+}
+
 async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC, gameName = '') {
   const safeCc = normalizeCc(selectedCc);
   const cacheKey = `prices_${appid}_${safeCc}`;
@@ -1655,6 +1773,11 @@ export default async function handler(req, res) {
         'X-Content-Type-Options': 'nosniff',
       });
       return res.end(buf);
+    }
+
+    if (pathname === '/api/gog/prices') {
+      const data = await handleGogRegionalPrices(searchParams.get('name') || '', ccParam);
+      return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 
     const historyMatch = pathname.match(/^\/api\/game\/(\d+)\/players-history$/);

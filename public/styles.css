@@ -1637,50 +1637,136 @@ button, select, input {
   margin-left: 2px;
 }
 
-/* Store Comparison Cards (Steam / Epic Games / GOG) */
-.store-compare-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 12px;
-  margin-bottom: 18px;
+/* Store Action Buttons in #sec-info */
+.store-btns-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.store-card {
+.store-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.store-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+}
+
+.store-btn--steam {
+  background: #f4f4f5;
+  color: #0e0e10;
+  border-color: #f4f4f5;
+}
+
+.store-btn--steam:hover {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.store-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  display: block;
+}
+
+/* Collapsible Store Price Accordions (Steam / Epic Games / GOG) */
+.store-accordions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.store-acc {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.store-acc-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 13px 15px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  transition: border-color 0.15s, background 0.15s;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 16px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s;
 }
 
-.store-card:hover {
-  border-color: var(--border-strong);
+.store-acc-header:hover {
   background: var(--bg-hover);
 }
 
-.store-card-left {
+.store-acc-left {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
-.store-card-name {
-  font-size: 0.9rem;
+.store-acc-title {
+  font-size: 0.95rem;
   font-weight: 700;
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
-.store-card-sub {
-  font-size: 0.76rem;
+.store-acc-sub {
+  font-size: 0.8rem;
   color: var(--text-dim);
+}
+
+.store-acc-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.store-acc-chevron {
+  color: var(--text-muted);
+  display: inline-flex;
+  transition: transform 0.2s ease;
+}
+
+.store-acc.open .store-acc-chevron {
+  transform: rotate(180deg);
+}
+
+.store-acc-body {
+  display: none;
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
+  padding: 14px;
+}
+
+.store-acc.open .store-acc-body {
+  display: block;
+}
+
+.store-acc-note {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
 }
 
 /* Regional Prices Table */
