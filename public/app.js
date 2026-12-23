@@ -17,6 +17,7 @@ const state = {
   homeData: null,
   spotlightIdx: 0,
   spotlightTimer: null,
+  discountTimer: null,
   catalogCache: {},
   catalogLoading: false,
   catalogObserver: null,
@@ -157,6 +158,13 @@ function stopSpotlightTimer() {
   if (state.spotlightTimer) {
     clearInterval(state.spotlightTimer);
     state.spotlightTimer = null;
+  }
+}
+
+function stopDiscountTimer() {
+  if (state.discountTimer) {
+    clearInterval(state.discountTimer);
+    state.discountTimer = null;
   }
 }
 
@@ -438,6 +446,7 @@ async function renderRoute() {
   disconnectCatalogObserver();
   disconnectSideNavObserver();
   stopSpotlightTimer();
+  stopDiscountTimer();
   resetAmbientColor();
   const route = getRoute();
   renderMobileBottomNav();
@@ -647,6 +656,7 @@ async function renderHomePage() {
 
   const tabsMeta = [
     { key: 'popular', label: 'Популярное' },
+    { key: 'topOnline', label: 'Топ по онлайну' },
     { key: 'specials', label: 'Скидки' },
     { key: 'newReleases', label: 'Новинки' },
     { key: 'comingSoon', label: 'Скоро выйдут' },
@@ -888,6 +898,15 @@ function renderGameCardHtml(game) {
     discountPercent: game.discountPercent,
   });
 
+  const onlineBadgeHtml =
+    game.concurrentPlayers > 0
+      ? `<span class="card-online-badge" title="Сейчас в игре в Steam">
+          ${game.rank ? `<span class="card-online-rank">#${game.rank}</span>` : ''}
+          <span class="card-online-dot"></span>
+          <span>${new Intl.NumberFormat('ru-RU').format(game.concurrentPlayers)}</span>
+        </span>`
+      : '';
+
   return `
     <a class="game-card" href="#/game/${game.appid}" title="${escapeHtml(game.name)}">
       <div class="card-poster-wrap">
@@ -898,11 +917,14 @@ function renderGameCardHtml(game) {
           loading="lazy"
           onerror="window.__handleCardFallback(this, '${escapeHtml(game.headerImage)}')"
         />
-        ${renderCornerRibbon({
-          isDlc: game.isDlc,
-          isComingSoon: game.isComingSoon,
-          releaseDateText: game.releaseDateText,
-        })}
+        ${
+          onlineBadgeHtml ||
+          renderCornerRibbon({
+            isDlc: game.isDlc,
+            isComingSoon: game.isComingSoon,
+            releaseDateText: game.releaseDateText,
+          })
+        }
         ${priceTagHtml}
       </div>
     </a>
@@ -977,12 +999,19 @@ async function renderGamePage(appid) {
   const hasReviews = !isComingSoon && Boolean(game.reviews && game.reviews.totalReviews > 0);
   const showOnline = !isComingSoon;
   const showPrices = !game.isFree;
+  const editions = Array.isArray(game.editions) ? game.editions : [];
+  const dlcs = Array.isArray(game.dlcs) ? game.dlcs : [];
+  const hasDlcOrEditions = editions.length > 1 || dlcs.length > 0;
+  const hasActiveDiscountTimer = Boolean(
+    game.discountEndDate && game.discountEndDate * 1000 > Date.now() && (game.priceOverview?.discount_percent || 0) > 0
+  );
 
   const navItems = [
     { id: 'sec-info', label: 'Информация' },
     ...(showOnline ? [{ id: 'sec-online', label: 'Онлайн' }] : []),
     ...(hasMedia ? [{ id: 'sec-media', label: 'Медиа' }] : []),
     ...(showPrices ? [{ id: 'sec-prices', label: 'Цены' }] : []),
+    ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? 'DLC и издания' : 'Издания' }] : []),
     ...(hasAbout ? [{ id: 'sec-about', label: 'Об игре' }] : []),
     ...(hasRequirements ? [{ id: 'sec-requirements', label: 'Системные требования' }] : []),
     ...(hasLanguages ? [{ id: 'sec-languages', label: 'Языки' }] : []),
@@ -1056,6 +1085,7 @@ async function renderGamePage(appid) {
         <section class="game-section panel" id="sec-info">
           <div class="game-info-top">
             <div class="badges-row" style="margin-bottom: 0;">
+              ${hasActiveDiscountTimer ? `<span class="discount-timer-badge" id="discountTimerBadge">${ICONS.clock}<span id="discountTimerText"></span></span>` : ''}
               ${metaHtml}
               ${game.releaseDate?.date ? `<span class="stat-badge">Выход: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
             </div>
@@ -1170,6 +1200,49 @@ async function renderGamePage(appid) {
             : ''
         }
 
+        <!-- 4.5. DLC и издания -->
+        ${
+          hasDlcOrEditions
+            ? `
+          <section class="game-section panel" id="sec-dlc">
+            <div class="panel-header">
+              <h2 class="panel-title">${dlcs.length && editions.length > 1 ? 'DLC и издания' : dlcs.length ? 'Дополнения (DLC)' : 'Издания'}</h2>
+            </div>
+            ${
+              editions.length > 1
+                ? `
+              <div class="dlc-subsection-title">Издания и наборы</div>
+              <div class="editions-list">
+                ${editions
+                  .map(
+                    (ed) => `
+                  <div class="edition-row">
+                    <span class="edition-name">${escapeHtml(ed.name)}</span>
+                    ${renderSteamPriceTag({
+                      originalPrice: ed.originalPrice,
+                      finalPrice: ed.finalPrice,
+                      currency: ed.currency,
+                      discountPercent: ed.discountPercent,
+                      inline: true,
+                      small: true,
+                    })}
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+                : ''
+            }
+            ${
+              dlcs.length
+                ? `
+              ${editions.length > 1 ? `<div class="dlc-subsection-title">Дополнения (${dlcs.length})</div>` : ''}
+              <div class="dlc-grid">${dlcs.map(renderGameCardHtml).join('')}</div>`
+                : ''
+            }
+          </section>`
+            : ''
+        }
+
         <!-- 5. Об игре -->
         ${
           hasAbout
@@ -1262,6 +1335,10 @@ async function renderGamePage(appid) {
 
   setupSideNav(navItems);
 
+  if (hasActiveDiscountTimer) {
+    startDiscountCountdown(game.discountEndDate);
+  }
+
   if (hasMedia) {
     setupMediaStage(mediaItems);
   }
@@ -1272,6 +1349,35 @@ async function renderGamePage(appid) {
   if (showPrices) {
     loadRegionalPrices(game);
   }
+}
+
+function startDiscountCountdown(endUnixSec) {
+  stopDiscountTimer();
+  const textEl = document.getElementById('discountTimerText');
+  const badgeEl = document.getElementById('discountTimerBadge');
+  if (!textEl || !badgeEl) return;
+
+  function tick() {
+    const diffSec = Math.floor(endUnixSec - Date.now() / 1000);
+    if (diffSec <= 0) {
+      badgeEl.remove();
+      stopDiscountTimer();
+      return;
+    }
+    const days = Math.floor(diffSec / 86400);
+    const hours = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    const secs = diffSec % 60;
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const timeStr =
+      days > 0
+        ? `${days} дн. ${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`
+        : `${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
+    textEl.textContent = `Скидка закончится через ${timeStr}`;
+  }
+
+  tick();
+  state.discountTimer = setInterval(tick, 1000);
 }
 
 function removeSectionAndNav(secId) {

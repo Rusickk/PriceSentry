@@ -428,7 +428,82 @@ function formatShortReleaseDate(bi, fallbackText = '') {
   return fb;
 }
 
+async function handleTopOnlineCatalog(start = 0, count = 50) {
+  const safeStart = Math.max(0, Math.floor(Number(start) || 0));
+  const safeCount = Math.min(50, Math.max(1, Math.floor(Number(count) || 50)));
+  const cacheKey = `catalog_${STORE_CC}_topOnline_${safeStart}_${safeCount}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const data = await fetchJson(
+    'https://api.steampowered.com/ISteamChartsService/GetGamesByConcurrentPlayers/v1/',
+    9000
+  );
+  const allRanks = data?.response?.ranks || [];
+  const slice = allRanks.slice(safeStart, safeStart + safeCount);
+  const browseMap = await fetchBrowseItems(
+    slice.map((r) => r.appid),
+    { include_release: true }
+  );
+
+  const items = slice.map((r) => {
+    const appid = Number(r.appid);
+    const bi = browseMap.get(appid);
+    const assets = buildSteamAssets(appid, bi?.assets || null);
+    let finalPrice = null;
+    let originalPrice = null;
+    let discountPercent = 0;
+
+    if (bi?.is_free) {
+      finalPrice = 0;
+    } else if (bi?.best_purchase_option?.final_price_in_cents != null) {
+      finalPrice = Number(bi.best_purchase_option.final_price_in_cents);
+      discountPercent = Number(bi.best_purchase_option.discount_pct || 0);
+      originalPrice =
+        bi.best_purchase_option.original_price_in_cents != null
+          ? Number(bi.best_purchase_option.original_price_in_cents)
+          : null;
+    }
+
+    const isComingSoon = Boolean(bi?.release?.is_coming_soon);
+    return {
+      appid,
+      name: bi?.name || `App ${appid}`,
+      rank: Number(r.rank),
+      concurrentPlayers: Number(r.concurrent_in_game || 0),
+      peakPlayers: Number(r.peak_in_game || 0),
+      isDlc: bi?.type === 4,
+      isComingSoon,
+      releaseDateText: isComingSoon ? formatShortReleaseDate(bi) : '',
+      discounted: discountPercent > 0,
+      discountPercent,
+      originalPrice,
+      finalPrice,
+      currency: 'USD',
+      headerImage: assets.header,
+      assets,
+    };
+  });
+
+  const nextStart = safeStart + safeCount;
+  const result = {
+    tab: 'topOnline',
+    start: safeStart,
+    count: safeCount,
+    nextStart,
+    totalCount: allRanks.length,
+    hasMore: items.length > 0 && nextStart < allRanks.length,
+    items,
+  };
+
+  setCached(cacheKey, result, 5 * 60 * 1000);
+  return result;
+}
+
 async function handleCatalog(tab = 'popular', start = 0, count = 50) {
+  if (tab === 'topOnline') {
+    return handleTopOnlineCatalog(start, count);
+  }
   const safeTab = CATALOG_TABS[tab] ? tab : 'popular';
   const safeStart = Math.max(0, Number.isFinite(Number(start)) ? Math.floor(Number(start)) : 0);
   const safeCount = Math.min(50, Math.max(1, Number.isFinite(Number(count)) ? Math.floor(Number(count)) : 50));
@@ -571,6 +646,75 @@ function mapBrowseTrailers(bi) {
   });
 }
 
+function extractDiscountEndDate(browseItem) {
+  const discounts = browseItem?.best_purchase_option?.active_discounts || [];
+  const endTs = discounts.find((d) => d?.discount_end_date)?.discount_end_date;
+  return endTs ? Number(endTs) : null;
+}
+
+function extractEditions(browseItem) {
+  const opts = browseItem?.purchase_options || [];
+  const seen = new Set();
+  const out = [];
+  for (const po of opts) {
+    if (!po || po.final_price_in_cents == null) continue;
+    const key = `${po.purchase_option_name}_${po.final_price_in_cents}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name: po.purchase_option_name || 'Издание',
+      isBundle: Boolean(po.bundleid),
+      bundleId: po.bundleid || null,
+      finalPrice: Number(po.final_price_in_cents),
+      originalPrice: po.original_price_in_cents != null ? Number(po.original_price_in_cents) : null,
+      discountPercent: Number(po.discount_pct || 0),
+      currency: 'USD',
+    });
+  }
+  return out;
+}
+
+async function fetchDlcCards(dlcIds = []) {
+  const uniqueIds = [...new Set(dlcIds.map(Number).filter(Boolean))].slice(0, 24);
+  if (!uniqueIds.length) return [];
+  const map = await fetchBrowseItems(uniqueIds, { include_release: true });
+  const list = [];
+  for (const id of uniqueIds) {
+    const bi = map.get(id);
+    if (!bi || !bi.visible) continue;
+    const assets = buildSteamAssets(id, bi.assets || null);
+    let finalPrice = null;
+    let originalPrice = null;
+    let discountPercent = 0;
+    if (bi.is_free) {
+      finalPrice = 0;
+    } else if (bi.best_purchase_option?.final_price_in_cents != null) {
+      finalPrice = Number(bi.best_purchase_option.final_price_in_cents);
+      discountPercent = Number(bi.best_purchase_option.discount_pct || 0);
+      originalPrice =
+        bi.best_purchase_option.original_price_in_cents != null
+          ? Number(bi.best_purchase_option.original_price_in_cents)
+          : null;
+    }
+    const isComingSoon = Boolean(bi.release?.is_coming_soon);
+    list.push({
+      appid: id,
+      name: bi.name || `DLC ${id}`,
+      isDlc: true,
+      isComingSoon,
+      releaseDateText: isComingSoon ? formatShortReleaseDate(bi) : '',
+      discounted: discountPercent > 0,
+      discountPercent,
+      originalPrice,
+      finalPrice,
+      currency: 'USD',
+      headerImage: assets.header,
+      assets,
+    });
+  }
+  return list;
+}
+
 async function handleGameDetails(appid) {
   const cacheKey = `game_${appid}_${STORE_CC}`;
   const cached = getCached(cacheKey);
@@ -587,23 +731,46 @@ async function handleGameDetails(appid) {
       include_trailers: true,
       include_reviews: true,
       include_platforms: true,
+      include_all_purchase_options: true,
     }),
     fetchSteamLogoInfo(appid),
   ]);
 
   const browseItem = browseMap.status === 'fulfilled' ? browseMap.value.get(Number(appid)) : null;
   const resolvedLogoInfo = logoRes.status === 'fulfilled' ? logoRes.value : null;
+  const discountEndDate = extractDiscountEndDate(browseItem);
+  const editions = extractEditions(browseItem);
 
   if (detailsRes.status === 'fulfilled') {
     const entry = detailsRes.value?.[String(appid)];
     if (entry && entry.success && entry.data) {
-      return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoInfo);
+      const dlcs = Array.isArray(entry.data.dlc) ? await fetchDlcCards(entry.data.dlc) : [];
+      return buildGamePayload(
+        appid,
+        entry.data,
+        playersRes,
+        reviewsRes,
+        cacheKey,
+        browseItem?.assets,
+        resolvedLogoInfo,
+        { discountEndDate, editions, dlcs }
+      );
     }
     try {
       const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 7000, 0);
       const fbEntry = fallbackData?.[String(appid)];
       if (fbEntry && fbEntry.success && fbEntry.data) {
-        return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoInfo);
+        const dlcs = Array.isArray(fbEntry.data.dlc) ? await fetchDlcCards(fbEntry.data.dlc) : [];
+        return buildGamePayload(
+          appid,
+          fbEntry.data,
+          playersRes,
+          reviewsRes,
+          cacheKey,
+          browseItem?.assets,
+          resolvedLogoInfo,
+          { discountEndDate, editions, dlcs }
+        );
       }
     } catch {
       // fall through to reliable IStoreBrowseService payload
@@ -676,6 +843,9 @@ async function handleGameDetails(appid) {
           }
         : null,
       steamUrl: `https://store.steampowered.com/app/${appid}/`,
+      discountEndDate,
+      editions,
+      dlcs: [],
     };
     setCached(cacheKey, payload, 5 * 60 * 1000);
     return payload;
@@ -684,7 +854,7 @@ async function handleGameDetails(appid) {
   throw new Error('Не удалось загрузить данные игры из Steam');
 }
 
-function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAssets = null, resolvedLogoUrl = null) {
+function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAssets = null, resolvedLogoUrl = null, extra = {}) {
   const playerCount =
     playersRes.status === 'fulfilled' && playersRes.value?.response?.result === 1
       ? playersRes.value.response.player_count
@@ -752,6 +922,9 @@ function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAsse
     playerCount,
     reviews: reviewSummary,
     steamUrl: `https://store.steampowered.com/app/${appid}/`,
+    discountEndDate: extra.discountEndDate || null,
+    editions: extra.editions || [],
+    dlcs: extra.dlcs || [],
   };
 
   setCached(cacheKey, payload, 20 * 60 * 1000);
