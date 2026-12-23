@@ -914,12 +914,13 @@ async function renderGamePage(appid) {
   const hasLanguages = languages.length > 0;
   const hasReviews = !isComingSoon && Boolean(game.reviews && game.reviews.totalReviews > 0);
   const showOnline = !isComingSoon;
+  const showPrices = !game.isFree;
 
   const navItems = [
     { id: 'sec-info', label: 'Информация' },
     ...(showOnline ? [{ id: 'sec-online', label: 'Онлайн' }] : []),
     ...(hasMedia ? [{ id: 'sec-media', label: 'Медиа' }] : []),
-    { id: 'sec-prices', label: 'Цены' },
+    ...(showPrices ? [{ id: 'sec-prices', label: 'Цены' }] : []),
     ...(hasAbout ? [{ id: 'sec-about', label: 'Об игре' }] : []),
     ...(hasRequirements ? [{ id: 'sec-requirements', label: 'Системные требования' }] : []),
     ...(hasLanguages ? [{ id: 'sec-languages', label: 'Языки' }] : []),
@@ -1070,32 +1071,37 @@ async function renderGamePage(appid) {
         }
 
         <!-- 4. Цены -->
-        <section class="game-section panel" id="sec-prices">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title">Цены по регионам</h2>
-              <p class="panel-subtitle" id="pricesSubtitle">Загрузка цен...</p>
+        ${
+          showPrices
+            ? `
+          <section class="game-section panel" id="sec-prices">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Цены по регионам</h2>
+                <p class="panel-subtitle" id="pricesSubtitle">Загрузка цен...</p>
+              </div>
+              <div class="price-controls">
+                <label style="font-size: 0.84rem; color: var(--text-muted);">Валюта:</label>
+                <select id="compareCurrencySelect" class="select-control">
+                  <option value="USD" ${state.compareCurrency === 'USD' ? 'selected' : ''}>USD ($)</option>
+                  <option value="MDL" ${state.compareCurrency === 'MDL' ? 'selected' : ''}>MDL (Лей)</option>
+                  <option value="EUR" ${state.compareCurrency === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+                  <option value="RUB" ${state.compareCurrency === 'RUB' ? 'selected' : ''}>RUB (₽)</option>
+                  <option value="UAH" ${state.compareCurrency === 'UAH' ? 'selected' : ''}>UAH (₴)</option>
+                </select>
+                <select id="priceSortSelect" class="select-control">
+                  <option value="cheapest" selected>Сначала дешевле</option>
+                  <option value="expensive">Сначала дороже</option>
+                  <option value="region">По региону</option>
+                </select>
+              </div>
             </div>
-            <div class="price-controls">
-              <label style="font-size: 0.84rem; color: var(--text-muted);">Валюта:</label>
-              <select id="compareCurrencySelect" class="select-control">
-                <option value="USD" ${state.compareCurrency === 'USD' ? 'selected' : ''}>USD ($)</option>
-                <option value="MDL" ${state.compareCurrency === 'MDL' ? 'selected' : ''}>MDL (Лей)</option>
-                <option value="EUR" ${state.compareCurrency === 'EUR' ? 'selected' : ''}>EUR (€)</option>
-                <option value="RUB" ${state.compareCurrency === 'RUB' ? 'selected' : ''}>RUB (₽)</option>
-                <option value="UAH" ${state.compareCurrency === 'UAH' ? 'selected' : ''}>UAH (₴)</option>
-              </select>
-              <select id="priceSortSelect" class="select-control">
-                <option value="cheapest" selected>Сначала дешевле</option>
-                <option value="expensive">Сначала дороже</option>
-                <option value="region">По региону</option>
-              </select>
+            <div id="pricesTableContainer">
+              <div class="skeleton" style="height: 300px;"></div>
             </div>
-          </div>
-          <div id="pricesTableContainer">
-            <div class="skeleton" style="height: 300px;"></div>
-          </div>
-        </section>
+          </section>`
+            : ''
+        }
 
         <!-- 5. Об игре -->
         ${
@@ -1196,7 +1202,9 @@ async function renderGamePage(appid) {
   if (showOnline) {
     loadOnlineChart(game);
   }
-  loadRegionalPrices(game);
+  if (showPrices) {
+    loadRegionalPrices(game);
+  }
 }
 
 function removeSectionAndNav(secId) {
