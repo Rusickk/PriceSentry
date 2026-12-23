@@ -859,7 +859,8 @@ function renderCornerRibbon({ isDlc, isComingSoon, releaseDateText }) {
   }
   if (isComingSoon) {
     const raw = (releaseDateText || '').trim();
-    const isGenericSoon = !raw || /^(скоро|coming soon|to be announced|tba|будет объявлено)/i.test(raw);
+    const isGenericSoon =
+      !raw || /ещё не объяв|еще не объяв|будет объяв|скоро|coming soon|to be announced|tba/i.test(raw);
     const label = isGenericSoon ? 'СКОРО' : raw;
     return `
       <span class="dlc-ribbon dlc-ribbon--soon" title="Скоро выйдет: ${escapeHtml(label)}">

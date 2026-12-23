@@ -368,19 +368,50 @@ function parseSteamSearchHtml(html = '') {
 }
 
 function formatShortReleaseDate(bi, fallbackText = '') {
-  if (bi?.release?.custom_release_date_message) {
-    return bi.release.custom_release_date_message.trim();
+  const rel = bi?.release;
+  const display = rel?.coming_soon_display || '';
+
+  if (display === 'text_tba' || display === 'text_comingsoon') {
+    return '';
   }
-  if (bi?.release?.steam_release_date) {
+
+  if (rel?.custom_release_date_message) {
+    const msg = rel.custom_release_date_message.trim();
+    if (/ещё не объяв|еще не объяв|будет объяв|скоро|coming soon|to be announced|tba/i.test(msg)) {
+      return '';
+    }
+    return msg;
+  }
+
+  if (rel?.steam_release_date) {
+    const d = new Date(rel.steam_release_date * 1000);
+    // Steam stores year-only or quarter placeholders as Dec 31 or end-of-quarter
+    if (display === 'date_year' || (d.getUTCMonth() === 11 && d.getUTCDate() === 31)) {
+      return String(d.getUTCFullYear());
+    }
+    if (display === 'date_quarter') {
+      const q = Math.floor(d.getUTCMonth() / 3) + 1;
+      return `Q${q} ${d.getUTCFullYear()}`;
+    }
+    if (display === 'date_month') {
+      return new Intl.DateTimeFormat('ru-RU', { month: 'short', year: 'numeric' })
+        .format(d)
+        .replace(/\s*г\.?$/i, '');
+    }
     return new Intl.DateTimeFormat('ru-RU', {
       day: 'numeric',
       month: 'short',
       year: 'numeric',
     })
-      .format(new Date(bi.release.steam_release_date * 1000))
+      .format(d)
       .replace(/\s*г\.?$/i, '');
   }
-  return (fallbackText || '').replace(/\s*г\.?$/i, '').trim();
+
+  const fb = (fallbackText || '').replace(/\s*г\.?$/i, '').trim();
+  if (/ещё не объяв|еще не объяв|будет объяв|скоро|coming soon|to be announced|tba/i.test(fb)) {
+    return '';
+  }
+  return fb;
 }
 
 async function handleCatalog(tab = 'popular', start = 0, count = 50) {
