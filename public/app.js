@@ -428,30 +428,34 @@ function renderLocalePicker() {
   });
 }
 
+function maskIcon(path, cls = 'ui-icon') {
+  return `<i class="icon-mask ${cls}" style="--icon:url('${path}')" aria-hidden="true"></i>`;
+}
+
 const ICONS = {
-  chevronLeft: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
-  chevronRight: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
-  play: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" aria-hidden="true" viewBox="0 0 18 18"><path d="m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637"></path></svg>',
-  externalLink: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
-  arrowDown: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
-  check: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
-  star: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
-  home: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-  user: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
-  clock: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-  navInfo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-  navOnline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
-  navMedia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>',
-  navPrices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l6.59-6.59a1 1 0 0 0 0-1.41Z"/><circle cx="7" cy="7" r="1.5"/></svg>',
-  navDlc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
-  navAbout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>',
-  navReq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>',
-  navLang: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
-  navReviews: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
-  chevronDown: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
-  storeSteam: '<img class="store-icon" src="https://cdn.simpleicons.org/steam/f4f4f5" alt="Steam" />',
-  storeEpic: '<img class="store-icon" src="https://cdn.simpleicons.org/epicgames/f4f4f5" alt="Epic Games" />',
-  storeGog: '<img class="store-icon" src="https://cdn.simpleicons.org/gogdotcom/f4f4f5" alt="GOG" />',
+  chevronLeft: maskIcon('/icons/ui/chevron-left.svg', 'ui-icon'),
+  chevronRight: maskIcon('/icons/ui/chevron-right.svg', 'ui-icon'),
+  chevronDown: maskIcon('/icons/ui/chevron-down.svg', 'ui-icon ui-icon--sm'),
+  play: maskIcon('/icons/ui/play.svg', 'play-icon'),
+  externalLink: maskIcon('/icons/ui/external-link.svg', 'ui-icon ui-icon--sm'),
+  arrowDown: maskIcon('/icons/ui/arrow-down.svg', 'ui-icon ui-icon--sm'),
+  check: maskIcon('/icons/ui/check.svg', 'ui-icon ui-icon--sm'),
+  star: maskIcon('/icons/ui/star.svg', 'ui-icon ui-icon--sm'),
+  home: maskIcon('/icons/ui/home.svg', 'ui-icon'),
+  user: maskIcon('/icons/ui/user.svg', 'ui-icon'),
+  clock: maskIcon('/icons/ui/clock.svg', 'ui-icon ui-icon--sm'),
+  navInfo: maskIcon('/icons/nav/info.svg', 'nav-icon'),
+  navOnline: maskIcon('/icons/nav/online.svg', 'nav-icon'),
+  navMedia: maskIcon('/icons/nav/media.svg', 'nav-icon'),
+  navPrices: maskIcon('/icons/nav/prices.svg', 'nav-icon'),
+  navDlc: maskIcon('/icons/nav/dlc.svg', 'nav-icon'),
+  navAbout: maskIcon('/icons/nav/about.svg', 'nav-icon'),
+  navReq: maskIcon('/icons/nav/requirements.svg', 'nav-icon'),
+  navLang: maskIcon('/icons/nav/languages.svg', 'nav-icon'),
+  navReviews: maskIcon('/icons/nav/reviews.svg', 'nav-icon'),
+  storeSteam: '<img class="store-icon" src="/icons/stores/steam.svg" alt="Steam" />',
+  storeEpic: '<img class="store-icon" src="/icons/stores/epicgames.svg" alt="Epic Games" />',
+  storeGog: '<img class="store-icon" src="/icons/stores/gog.svg" alt="GOG" />',
 };
 
 const CURRENCY_SYMBOLS = {

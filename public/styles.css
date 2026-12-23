@@ -82,6 +82,20 @@ button, select, input {
   display: none !important;
 }
 
+.icon-mask {
+  display: inline-block;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: var(--icon);
+  mask-image: var(--icon);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
 .ui-icon {
   width: 18px;
   height: 18px;
@@ -92,6 +106,12 @@ button, select, input {
 .ui-icon--sm {
   width: 15px;
   height: 15px;
+}
+
+.nav-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .container {
@@ -1346,7 +1366,8 @@ button, select, input {
   transition: background 0.15s, color 0.15s;
 }
 
-.side-nav-btn svg {
+.side-nav-btn svg,
+.side-nav-btn .nav-icon {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
@@ -1359,7 +1380,8 @@ button, select, input {
   color: var(--text);
 }
 
-.side-nav-btn:hover svg {
+.side-nav-btn:hover svg,
+.side-nav-btn:hover .nav-icon {
   opacity: 1;
 }
 
@@ -1369,7 +1391,8 @@ button, select, input {
   font-weight: 600;
 }
 
-.side-nav-btn.active svg {
+.side-nav-btn.active svg,
+.side-nav-btn.active .nav-icon {
   opacity: 1;
 }
 
@@ -1631,7 +1654,8 @@ button, select, input {
   place-items: center;
 }
 
-.play-badge svg {
+.play-badge svg,
+.play-badge .play-icon {
   width: 14px;
   height: 14px;
   margin-left: 2px;
