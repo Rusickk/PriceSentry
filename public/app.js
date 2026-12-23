@@ -597,65 +597,28 @@ function setupHeroParallax() {
   const logoWrap = hero?.querySelector('.game-hero-logo-wrap');
   if (!hero || !bg || !logoWrap) return;
 
-  let targetMx = 0;
-  let targetMy = 0;
-  let curMx = 0;
-  let curMy = 0;
   let rafId = null;
 
   function renderFrame() {
     rafId = null;
-    curMx += (targetMx - curMx) * 0.1;
-    curMy += (targetMy - curMy) * 0.1;
-
     const rect = hero.getBoundingClientRect();
     const scrollProgress = Math.max(-1, Math.min(1, -rect.top / Math.max(1, rect.height)));
-    const bgScrollY = scrollProgress * 42;
-    const logoScrollY = scrollProgress * 18;
+    const bgScrollY = scrollProgress * 48;
+    const logoScrollY = scrollProgress * 20;
 
-    const bgX = -curMx * 10;
-    const bgY = -curMy * 8 + bgScrollY;
-    const logoX = curMx * 14;
-    const logoY = curMy * 10 + logoScrollY;
-
-    bg.style.transform = `translate3d(${bgX.toFixed(2)}px, ${bgY.toFixed(2)}px, 0) scale(1.09)`;
-    logoWrap.style.transform = `translate3d(${logoX.toFixed(2)}px, ${logoY.toFixed(2)}px, 0)`;
-
-    if (Math.abs(targetMx - curMx) > 0.002 || Math.abs(targetMy - curMy) > 0.002) {
-      rafId = requestAnimationFrame(renderFrame);
-    }
-  }
-
-  function schedule() {
-    if (!rafId) rafId = requestAnimationFrame(renderFrame);
-  }
-
-  function onMouseMove(e) {
-    const rect = hero.getBoundingClientRect();
-    targetMx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
-    targetMy = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
-    schedule();
-  }
-
-  function onMouseLeave() {
-    targetMx = 0;
-    targetMy = 0;
-    schedule();
+    bg.style.transform = `translate3d(0, ${bgScrollY.toFixed(2)}px, 0) scale(1.1)`;
+    logoWrap.style.transform = `translate3d(0, ${logoScrollY.toFixed(2)}px, 0)`;
   }
 
   function onScroll() {
-    schedule();
+    if (!rafId) rafId = requestAnimationFrame(renderFrame);
   }
 
-  hero.addEventListener('mousemove', onMouseMove, { passive: true });
-  hero.addEventListener('mouseleave', onMouseLeave, { passive: true });
   window.addEventListener('scroll', onScroll, { passive: true });
-  schedule();
+  renderFrame();
 
   state.heroParallaxCleanup = () => {
     if (rafId) cancelAnimationFrame(rafId);
-    hero.removeEventListener('mousemove', onMouseMove);
-    hero.removeEventListener('mouseleave', onMouseLeave);
     window.removeEventListener('scroll', onScroll);
   };
 }
