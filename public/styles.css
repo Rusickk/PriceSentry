@@ -1637,6 +1637,52 @@ button, select, input {
   margin-left: 2px;
 }
 
+/* Store Comparison Cards (Steam / Epic Games / GOG) */
+.store-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.store-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.store-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.store-card-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.store-card-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.store-card-sub {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
 /* Regional Prices Table */
 .price-controls {
   display: flex;

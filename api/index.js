@@ -1083,7 +1083,83 @@ async function handlePlayersHistory(appid) {
   return result;
 }
 
-async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC) {
+const CHEAPSHARK_HEADERS = {
+  'User-Agent': 'PriceSentry/1.0 (https://github.com/Rusickk/PriceSentry)',
+};
+
+async function fetchOtherStoresPrices(appid, gameName = '') {
+  const cacheKey = `other_stores_${appid}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const result = { epic: null, gog: null, cheapestEver: null };
+
+  try {
+    const lookupRes = await fetch(
+      `https://www.cheapshark.com/api/1.0/games?steamAppID=${encodeURIComponent(appid)}`,
+      { headers: CHEAPSHARK_HEADERS }
+    );
+    if (lookupRes.ok) {
+      const list = await lookupRes.json();
+      const first = Array.isArray(list) ? list[0] : null;
+      if (first?.gameID) {
+        const detRes = await fetch(
+          `https://www.cheapshark.com/api/1.0/games?id=${encodeURIComponent(first.gameID)}`,
+          { headers: CHEAPSHARK_HEADERS }
+        );
+        if (detRes.ok) {
+          const det = await detRes.json();
+          if (det?.cheapestPriceEver?.price != null) {
+            result.cheapestEver = {
+              priceUsd: Number(det.cheapestPriceEver.price),
+              date: Number(det.cheapestPriceEver.date || 0),
+            };
+          }
+          for (const deal of det?.deals || []) {
+            const payload = {
+              priceUsd: Number(deal.price),
+              retailUsd: Number(deal.retailPrice),
+              discountPercent: Math.round(Number(deal.savings || 0)),
+              url: `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(deal.dealID)}`,
+            };
+            if (String(deal.storeID) === '25' && !result.epic) {
+              result.epic = payload;
+            } else if (String(deal.storeID) === '7' && !result.gog) {
+              result.gog = payload;
+            }
+          }
+        }
+      }
+    }
+
+    // Fallback exact-title lookup for Epic Games Store if not cross-linked by steamAppID
+    if (!result.epic && gameName) {
+      const epicRes = await fetch(
+        `https://www.cheapshark.com/api/1.0/deals?storeID=25&title=${encodeURIComponent(gameName)}&exact=1`,
+        { headers: CHEAPSHARK_HEADERS }
+      );
+      if (epicRes.ok) {
+        const deals = await epicRes.json();
+        const best = Array.isArray(deals) ? deals[0] : null;
+        if (best) {
+          result.epic = {
+            priceUsd: Number(best.salePrice),
+            retailUsd: Number(best.normalPrice),
+            discountPercent: Math.round(Number(best.savings || 0)),
+            url: `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(best.dealID)}`,
+          };
+        }
+      }
+    }
+  } catch {
+    // non-fatal; return whatever was fetched
+  }
+
+  setCached(cacheKey, result, 30 * 60 * 1000);
+  return result;
+}
+
+async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC, gameName = '') {
   const safeCc = normalizeCc(selectedCc);
   const cacheKey = `prices_${appid}_${safeCc}`;
   const cached = getCached(cacheKey);
@@ -1094,8 +1170,9 @@ async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC) {
     targetRegions.unshift(REGION_MAP.get(safeCc));
   }
 
-  const [ratesInfo, ...regionResults] = await Promise.all([
+  const [ratesInfo, otherStores, ...regionResults] = await Promise.all([
     getExchangeRates(),
+    fetchOtherStoresPrices(appid, gameName),
     ...targetRegions.map(async (region) => {
       try {
         const payload = JSON.stringify({
@@ -1147,6 +1224,7 @@ async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC) {
   const payload = {
     appid: Number(appid),
     regions: enriched,
+    stores: otherStores,
     rates: {
       USD: 1,
       MDL: rates.MDL || FALLBACK_RATES_USD.MDL,
@@ -1587,7 +1665,7 @@ export default async function handler(req, res) {
 
     const pricesMatch = pathname.match(/^\/api\/game\/(\d+)\/prices$/);
     if (pricesMatch) {
-      const data = await handleRegionalPrices(pricesMatch[1], ccParam);
+      const data = await handleRegionalPrices(pricesMatch[1], ccParam, searchParams.get('name') || '');
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 

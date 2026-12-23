@@ -88,6 +88,9 @@ const I18N = {
     minBadge: 'Минимум',
     regionsCount: 'Регионов',
     availableCount: 'Доступно',
+    historicalLow: 'Минимум за всё время',
+    storeRegionLabel: 'Регион',
+    storeUsdGlobal: 'USD (глобально)',
     colLang: 'Язык',
     colUiSubs: 'Интерфейс и субтитры',
     colAudio: 'Озвучка',
@@ -184,6 +187,9 @@ const I18N = {
     minBadge: 'Lowest',
     regionsCount: 'Regions',
     availableCount: 'Available',
+    historicalLow: 'Historical low',
+    storeRegionLabel: 'Region',
+    storeUsdGlobal: 'USD (global)',
     colLang: 'Language',
     colUiSubs: 'Interface & Subtitles',
     colAudio: 'Full Audio',
@@ -2241,7 +2247,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams()}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -2279,9 +2285,76 @@ async function loadRegionalPrices(game) {
       return sortMode === 'expensive' ? b.priceUsd - a.priceUsd : a.priceUsd - b.priceUsd;
     });
 
-    subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validPrices.length}`;
+    const stores = priceData.stores || {};
+    const storeCards = [];
+
+    const currentSteamRow = priceData.regions.find((r) => r.cc === state.cc && r.status === 'ok' && r.price);
+    if (currentSteamRow) {
+      storeCards.push(`
+        <a class="store-card" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
+          <div class="store-card-left">
+            <span class="store-card-name">Steam ${ICONS.externalLink}</span>
+            <span class="store-card-sub">${escapeHtml(getRegionDisplayName(currentSteamRow))}</span>
+          </div>
+          ${renderSteamPriceTag({
+            originalPrice: Math.round(currentSteamRow.price.initial * 100),
+            finalPrice: Math.round(currentSteamRow.price.final * 100),
+            currency: currentSteamRow.price.currency,
+            discountPercent: currentSteamRow.price.discountPercent,
+            inline: true,
+            small: true,
+          })}
+        </a>`);
+    }
+
+    if (stores.epic) {
+      storeCards.push(`
+        <a class="store-card" href="${escapeHtml(stores.epic.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="store-card-left">
+            <span class="store-card-name">Epic Games ${ICONS.externalLink}</span>
+            <span class="store-card-sub">${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))}</span>
+          </div>
+          ${renderSteamPriceTag({
+            originalPrice: Math.round(stores.epic.retailUsd * 100),
+            finalPrice: Math.round(stores.epic.priceUsd * 100),
+            currency: 'USD',
+            discountPercent: stores.epic.discountPercent,
+            inline: true,
+            small: true,
+          })}
+        </a>`);
+    }
+
+    if (stores.gog) {
+      storeCards.push(`
+        <a class="store-card" href="${escapeHtml(stores.gog.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="store-card-left">
+            <span class="store-card-name">GOG ${ICONS.externalLink}</span>
+            <span class="store-card-sub">${escapeHtml(formatConverted(stores.gog.priceUsd, targetCur, priceData.rates))}</span>
+          </div>
+          ${renderSteamPriceTag({
+            originalPrice: Math.round(stores.gog.retailUsd * 100),
+            finalPrice: Math.round(stores.gog.priceUsd * 100),
+            currency: 'USD',
+            discountPercent: stores.gog.discountPercent,
+            inline: true,
+            small: true,
+          })}
+        </a>`);
+    }
+
+    const lowStr =
+      stores.cheapestEver?.priceUsd != null
+        ? ` · ${t('historicalLow')}: ${formatConverted(stores.cheapestEver.priceUsd, targetCur, priceData.rates)}`
+        : '';
+
+    subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validPrices.length}${lowStr}`;
+
+    const storeStripHtml =
+      storeCards.length > 1 ? `<div class="store-compare-grid">${storeCards.join('')}</div>` : '';
 
     container.innerHTML = `
+      ${storeStripHtml}
       <div class="table-wrap">
         <table class="prices-table">
           <thead>
