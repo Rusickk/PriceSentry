@@ -603,15 +603,15 @@ function setupHeroParallax() {
 
   function renderFrame() {
     rafId = null;
-    curY += (targetY - curY) * 0.14;
+    curY += (targetY - curY) * 0.28;
 
-    const bgY = curY * 0.34;
-    const logoY = -curY * 0.24;
+    const bgY = curY * 0.22;
+    const logoY = -curY * 0.16;
 
-    bg.style.transform = `translate3d(0, ${bgY.toFixed(2)}px, 0) scale(1.14)`;
+    bg.style.transform = `translate3d(0, ${bgY.toFixed(2)}px, 0) scale(1.11)`;
     logoWrap.style.transform = `translate3d(0, ${logoY.toFixed(2)}px, 0)`;
 
-    if (Math.abs(targetY - curY) > 0.25) {
+    if (Math.abs(targetY - curY) > 0.2) {
       rafId = requestAnimationFrame(renderFrame);
     }
   }
