@@ -161,12 +161,12 @@ function buildSteamAssets(appid, browseAssets = null, resolvedLogoUrl = null) {
   };
 }
 
-async function fetchBrowseItems(appids = []) {
+async function fetchBrowseItems(appids = [], extraDataRequest = {}, cc = STORE_CC) {
   if (!appids.length) return new Map();
   const payload = JSON.stringify({
     ids: appids.map((id) => ({ appid: Number(id) })),
-    context: { language: 'russian', country_code: STORE_CC.toUpperCase() },
-    data_request: { include_assets: true },
+    context: { language: 'russian', country_code: cc.toUpperCase() },
+    data_request: { include_assets: true, ...extraDataRequest },
   });
   const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(payload)}`;
   const map = new Map();
@@ -470,16 +470,60 @@ async function fetchJsonWithRetry(url, timeoutMs = 10000, retries = 1) {
   throw lastErr;
 }
 
+function mapBrowseScreenshots(bi) {
+  const list = [
+    ...(bi?.screenshots?.all_ages_screenshots || []),
+    ...(bi?.screenshots?.mature_content_screenshots || []),
+  ];
+  return list.map((s, idx) => {
+    const full = `https://shared.fastly.steamstatic.com/store_item_assets/${s.filename}`;
+    return { id: idx, thumb: full, full };
+  });
+}
+
+function mapBrowseTrailers(bi) {
+  const list = [
+    ...(bi?.trailers?.highlights || []),
+    ...(bi?.trailers?.other_trailers || []),
+  ];
+  return list.map((t) => {
+    const fmt = t.trailer_url_format || 'steam/apps/${FILENAME}';
+    const resolveVideo = (p) =>
+      p ? `https://video.fastly.steamstatic.com/store_trailers/${p}` : null;
+    const resolveThumb = (p) =>
+      p ? `https://shared.fastly.steamstatic.com/store_item_assets/${fmt.replace('${FILENAME}', p)}` : '';
+    const hlsEntry = (t.adaptive_trailers || []).find((a) => a.encoding === 'hls_h264');
+    const mp4Entry = (t.microtrailer || []).find((m) => m.type === 'video/mp4');
+    return {
+      id: t.trailer_id || t.trailer_base_id,
+      name: t.trailer_name || 'Трейлер',
+      thumbnail: resolveThumb(t.screenshot_medium || t.screenshot_full || t.screenshot_small),
+      mp4: resolveVideo(mp4Entry?.filename),
+      webm: null,
+      hls: resolveVideo(hlsEntry?.cdn_path),
+      dash: null,
+      highlight: true,
+    };
+  });
+}
+
 async function handleGameDetails(appid) {
   const cacheKey = `game_${appid}_${STORE_CC}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
   const [detailsRes, playersRes, reviewsRes, browseMap, logoRes] = await Promise.allSettled([
-    fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`, 9000, 1),
+    fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`, 8000, 1),
     fetchJson(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`),
     fetchJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`),
-    fetchBrowseItems([appid]),
+    fetchBrowseItems([appid], {
+      include_basic_info: true,
+      include_release: true,
+      include_screenshots: true,
+      include_trailers: true,
+      include_reviews: true,
+      include_platforms: true,
+    }),
     fetchSteamLogoUrl(appid),
   ]);
 
@@ -492,17 +536,17 @@ async function handleGameDetails(appid) {
       return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
     }
     try {
-      const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 8000, 1);
+      const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 7000, 0);
       const fbEntry = fallbackData?.[String(appid)];
       if (fbEntry && fbEntry.success && fbEntry.data) {
         return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
       }
     } catch {
-      // fall through to browseItem fallback
+      // fall through to reliable IStoreBrowseService payload
     }
   }
 
-  // Fallback to IStoreBrowseService if store.steampowered.com rate-limited this IP
+  // Reliable IStoreBrowseService fallback (never rate-limited on Vercel)
   if (browseItem) {
     const assets = buildSteamAssets(appid, browseItem.assets || null, resolvedLogoUrl);
     const playerCount =
@@ -510,6 +554,14 @@ async function handleGameDetails(appid) {
         ? playersRes.value.response.player_count
         : null;
     const priceOpt = browseItem.best_purchase_option;
+    const rev = browseItem.reviews?.summary_filtered;
+    const releaseTs = browseItem.release?.steam_release_date;
+    const releaseDateStr = releaseTs
+      ? new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }).format(
+          new Date(releaseTs * 1000)
+        )
+      : '';
+
     const payload = {
       appid: Number(appid),
       name: browseItem.name || `App ${appid}`,
@@ -523,10 +575,17 @@ async function handleGameDetails(appid) {
       assets,
       developers: (browseItem.basic_info?.developers || []).map((x) => x.name),
       publishers: (browseItem.basic_info?.publishers || []).map((x) => x.name),
-      releaseDate: { coming_soon: Boolean(browseItem.is_coming_soon), date: '' },
+      releaseDate: {
+        coming_soon: Boolean(browseItem.release?.is_coming_soon),
+        date: releaseDateStr,
+      },
       genres: [],
       categories: [],
-      platforms: { windows: true, mac: false, linux: false },
+      platforms: {
+        windows: Boolean(browseItem.platforms?.windows ?? true),
+        mac: Boolean(browseItem.platforms?.mac),
+        linux: Boolean(browseItem.platforms?.steamos_linux),
+      },
       metacritic: null,
       priceOverview:
         priceOpt?.final_price_in_cents != null
@@ -539,10 +598,18 @@ async function handleGameDetails(appid) {
           : null,
       supportedLanguages: '',
       pcRequirements: null,
-      screenshots: [],
-      movies: [],
+      screenshots: mapBrowseScreenshots(browseItem),
+      movies: mapBrowseTrailers(browseItem),
       playerCount,
-      reviews: null,
+      reviews: rev?.review_count
+        ? {
+            scoreDesc: rev.review_score_label || '',
+            totalPositive: Math.round((rev.review_count * (rev.percent_positive || 0)) / 100),
+            totalNegative: rev.review_count - Math.round((rev.review_count * (rev.percent_positive || 0)) / 100),
+            totalReviews: rev.review_count,
+            positivePercent: rev.percent_positive || 0,
+          }
+        : null,
       steamUrl: `https://store.steampowered.com/app/${appid}/`,
     };
     setCached(cacheKey, payload, 5 * 60 * 1000);
@@ -695,28 +762,35 @@ async function handleRegionalPrices(appid) {
     getExchangeRates(),
     ...REGIONS.map(async (region) => {
       try {
+        const payload = JSON.stringify({
+          ids: [{ appid: Number(appid) }],
+          context: { language: 'russian', country_code: region.cc.toUpperCase() },
+          data_request: {},
+        });
         const data = await fetchJson(
-          `https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${region.cc}&filters=price_overview`,
-          9000
+          `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(payload)}`,
+          8000
         );
-        const entry = data?.[String(appid)];
-        if (!entry || !entry.success) {
+        const item = data?.response?.store_items?.[0];
+        if (!item || !item.visible) {
           return { ...region, status: 'unavailable', price: null };
         }
-        const po = entry.data?.price_overview;
-        if (!po) {
+        const po = item.best_purchase_option;
+        if (!po || po.final_price_in_cents == null) {
           return { ...region, status: 'no_price', price: null };
         }
+        const finalCents = Number(po.final_price_in_cents);
+        const initialCents = Number(po.original_price_in_cents ?? finalCents);
         return {
           ...region,
           status: 'ok',
           price: {
-            currency: po.currency,
-            initial: po.initial / 100,
-            final: po.final / 100,
-            discountPercent: po.discount_percent || 0,
-            initialFormatted: po.initial_formatted || '',
-            finalFormatted: po.final_formatted || '',
+            currency: region.currency,
+            initial: initialCents / 100,
+            final: finalCents / 100,
+            discountPercent: Number(po.discount_pct || 0),
+            initialFormatted: po.formatted_original_price || '',
+            finalFormatted: po.formatted_final_price || '',
           },
         };
       } catch {
@@ -789,11 +863,21 @@ async function fetchSteamProfile(steamid) {
     return p.startsWith('http') ? p : `${COMMUNITY_CDN}${p}`;
   };
 
+  const accountId = (BigInt(steamid) - 76561197960265728n).toString();
+  const steamApiKey = process.env.STEAM_API_KEY || '';
+
   try {
-    const [xmlRes, itemsRes, wishCountRes] = await Promise.allSettled([
+    const [summaryRes, miniRes, xmlRes, itemsRes, wishCountRes] = await Promise.allSettled([
+      steamApiKey
+        ? fetchJson(
+            `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?key=${encodeURIComponent(steamApiKey)}&steamids=${steamid}`,
+            6000
+          )
+        : Promise.resolve(null),
+      fetchJson(`https://steamcommunity.com/miniprofile/${accountId}/json`, 6000),
       (async () => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
+        const timer = setTimeout(() => controller.abort(), 6000);
         try {
           const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?xml=1`, {
             signal: controller.signal,
@@ -815,6 +899,8 @@ async function fetchSteamProfile(steamid) {
       ),
     ]);
 
+    const player = summaryRes.status === 'fulfilled' ? summaryRes.value?.response?.players?.[0] : null;
+    const mini = miniRes.status === 'fulfilled' ? miniRes.value : null;
     const xml = xmlRes.status === 'fulfilled' ? xmlRes.value : '';
     const equipped = itemsRes.status === 'fulfilled' ? itemsRes.value?.response || {} : {};
     const wishlistCount =
@@ -825,46 +911,39 @@ async function fetchSteamProfile(steamid) {
     const animAvatar = buildCommunityImg(
       equipped.animated_avatar?.image_small || equipped.animated_avatar?.image_large
     );
-    let avatarFrame = buildCommunityImg(
-      equipped.avatar_frame?.image_small || equipped.avatar_frame?.image_large
-    );
+    const avatarFrame =
+      buildCommunityImg(equipped.avatar_frame?.image_small || equipped.avatar_frame?.image_large) ||
+      mini?.avatar_frame ||
+      null;
 
-    // Fallback: parse exact frame from Steam profile HTML (covers Special Profile bundles too)
-    if (!avatarFrame) {
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 7000);
-        const pageRes = await fetch(`https://steamcommunity.com/profiles/${steamid}/`, {
-          signal: controller.signal,
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-        });
-        clearTimeout(timer);
-        if (pageRes.ok) {
-          const html = await pageRes.text();
-          const frameMatch = html.match(/class="profile_avatar_frame"[\s\S]*?<img[^>]+src="([^"]+)"/i);
-          if (frameMatch?.[1]) {
-            avatarFrame = frameMatch[1];
-          }
-        }
-      } catch {
-        // ignore fallback error
-      }
-    }
     const staticAvatar =
+      player?.avatarfull ||
+      player?.avatarmedium ||
+      mini?.avatar_url ||
       extractXmlTag(xml, 'avatarFull') ||
       extractXmlTag(xml, 'avatarMedium') ||
       extractXmlTag(xml, 'avatarIcon') ||
       '';
 
+    const resolvedName =
+      player?.personaname ||
+      mini?.persona_name ||
+      extractXmlTag(xml, 'steamID') ||
+      '';
+
     const profile = {
       steamid,
-      name: extractXmlTag(xml, 'steamID') || `Steam ${steamid.slice(-4)}`,
+      name: resolvedName || `Steam ${steamid.slice(-4)}`,
       avatar: animAvatar || staticAvatar,
       avatarFrame,
       wishlistCount,
       profileUrl: `https://steamcommunity.com/profiles/${steamid}/`,
     };
-    setCached(cacheKey, profile, 15 * 60 * 1000);
+
+    // Only cache when we actually got real profile info
+    if (resolvedName && profile.avatar) {
+      setCached(cacheKey, profile, 15 * 60 * 1000);
+    }
     return profile;
   } catch {
     return {
@@ -872,6 +951,7 @@ async function fetchSteamProfile(steamid) {
       name: `Steam ${steamid.slice(-4)}`,
       avatar: '',
       avatarFrame: null,
+      wishlistCount: null,
       profileUrl: `https://steamcommunity.com/profiles/${steamid}/`,
     };
   }

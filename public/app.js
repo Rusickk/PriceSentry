@@ -267,7 +267,30 @@ async function loadCurrentUser() {
     const res = await fetch('/api/me');
     if (!res.ok) return;
     const data = await res.json();
-    state.user = data.authenticated ? data : null;
+    if (!data.authenticated) {
+      state.user = null;
+    } else {
+      const cacheKey = `ps_profile_${data.steamid}`;
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      } catch {}
+
+      const merged = {
+        ...data,
+        name: !data.name.startsWith('Steam ') ? data.name : (saved?.name || data.name),
+        avatar: data.avatar || saved?.avatar || '',
+        avatarFrame: data.avatarFrame || saved?.avatarFrame || null,
+      };
+      if (merged.avatar && !merged.name.startsWith('Steam ')) {
+        localStorage.setItem(cacheKey, JSON.stringify({
+          name: merged.name,
+          avatar: merged.avatar,
+          avatarFrame: merged.avatarFrame,
+        }));
+      }
+      state.user = merged;
+    }
   } catch {
     state.user = null;
   }
