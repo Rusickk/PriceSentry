@@ -1087,6 +1087,32 @@ const CHEAPSHARK_HEADERS = {
   'User-Agent': 'PriceSentry/1.0 (https://github.com/Rusickk/PriceSentry)',
 };
 
+async function resolveCleanStoreUrl(redirectUrl, allowedHostRegex) {
+  if (!redirectUrl) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(redirectUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: CHEAPSHARK_HEADERS,
+    });
+    const finalUrl = res.url || '';
+    if (!finalUrl) return null;
+    const parsed = new URL(finalUrl);
+    if (allowedHostRegex && !allowedHostRegex.test(parsed.hostname)) {
+      return null;
+    }
+    // Strip all affiliate/tracking query parameters
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchNexardaStores(gameName = '') {
   const cleanName = (gameName || '').trim();
   if (!cleanName) return null;
@@ -1136,8 +1162,13 @@ async function fetchNexardaStores(gameName = '') {
     const epicGbp = findStore(gbpData, /epic/i);
     const gogUsd = findStore(usdData, /\bgog\b/i);
 
-    const buildDeal = (entry) => {
-      if (!entry || entry.price == null) return null;
+    const [cleanEpicUrl, cleanGogUrl] = await Promise.all([
+      epicUsd?.url ? resolveCleanStoreUrl(epicUsd.url, /epicgames\.com$/i) : Promise.resolve(null),
+      gogUsd?.url ? resolveCleanStoreUrl(gogUsd.url, /gog\.com$/i) : Promise.resolve(null),
+    ]);
+
+    const buildDeal = (entry, cleanUrl) => {
+      if (!entry || entry.price == null || !cleanUrl) return null;
       const price = Number(entry.price);
       const discount = Math.round(Number(entry.discount || 0));
       const retail =
@@ -1148,7 +1179,7 @@ async function fetchNexardaStores(gameName = '') {
         priceUsd: price,
         retailUsd: retail,
         discountPercent: discount,
-        url: entry.url || `https://store.epicgames.com/browse?q=${encodeURIComponent(cleanName)}`,
+        url: cleanUrl,
       };
     };
 
@@ -1180,9 +1211,12 @@ async function fetchNexardaStores(gameName = '') {
     pushRegion('de', 'EU', 'Евросоюз', 'European Union', 'EUR', '€', epicEur);
     pushRegion('gb', 'GB', 'Великобритания', 'United Kingdom', 'GBP', '£', epicGbp);
 
+    const builtEpic = epicUsd ? buildDeal(epicUsd, cleanEpicUrl) : null;
+    const builtGog = gogUsd ? buildDeal(gogUsd, cleanGogUrl) : null;
+
     return {
-      epic: epicUsd ? { ...buildDeal(epicUsd), regions: epicRegions } : null,
-      gog: gogUsd ? buildDeal(gogUsd) : null,
+      epic: builtEpic ? { ...builtEpic, regions: epicRegions } : null,
+      gog: builtGog,
     };
   } catch {
     return null;
@@ -1243,8 +1277,21 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
   const nx = nexarda.status === 'fulfilled' ? nexarda.value : null;
   const cs = cheapshark.status === 'fulfilled' ? cheapshark.value : null;
 
-  result.epic = nx?.epic || cs?.epic || null;
-  result.gog = nx?.gog || cs?.gog || null;
+  // Resolve clean direct URLs for CheapShark fallback too (no affiliate redirects)
+  let epicDeal = nx?.epic || null;
+  if (!epicDeal && cs?.epic?.url) {
+    const clean = await resolveCleanStoreUrl(cs.epic.url, /epicgames\.com$/i);
+    if (clean) epicDeal = { ...cs.epic, url: clean };
+  }
+
+  let gogDeal = nx?.gog || null;
+  if (!gogDeal && cs?.gog?.url) {
+    const clean = await resolveCleanStoreUrl(cs.gog.url, /gog\.com$/i);
+    if (clean) gogDeal = { ...cs.gog, url: clean };
+  }
+
+  result.epic = epicDeal;
+  result.gog = gogDeal;
   result.cheapestEver = cs?.cheapestEver || null;
 
   setCached(cacheKey, result, 30 * 60 * 1000);

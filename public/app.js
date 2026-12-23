@@ -1601,11 +1601,11 @@ async function renderGamePage(appid) {
                 ${ICONS.storeSteam}
                 <span>Steam</span>
               </a>
-              <a class="store-btn" id="epicStoreBtn" href="https://store.epicgames.com/browse?q=${encodeURIComponent(game.name)}" target="_blank" rel="noopener noreferrer">
+              <a class="store-btn hidden" id="epicStoreBtn" href="#" target="_blank" rel="noopener noreferrer">
                 ${ICONS.storeEpic}
                 <span>Epic Games</span>
               </a>
-              <a class="store-btn" id="gogStoreBtn" href="https://www.gog.com/en/games?query=${encodeURIComponent(game.name)}" target="_blank" rel="noopener noreferrer">
+              <a class="store-btn hidden" id="gogStoreBtn" href="#" target="_blank" rel="noopener noreferrer">
                 ${ICONS.storeGog}
                 <span>GOG</span>
               </a>
@@ -2271,7 +2271,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name })}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, v: '2' })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -2365,14 +2365,20 @@ async function loadRegionalPrices(game) {
       </div>`;
   }
 
-  // Upgrade top Epic / GOG store button links if direct URLs were found
+  // Show Epic / GOG buttons in #sec-info ONLY when direct store URLs exist
   if (priceData.stores?.epic?.url) {
     const eb = document.getElementById('epicStoreBtn');
-    if (eb) eb.href = priceData.stores.epic.url;
+    if (eb) {
+      eb.href = priceData.stores.epic.url;
+      eb.classList.remove('hidden');
+    }
   }
   if (priceData.stores?.gog?.url) {
     const gb = document.getElementById('gogStoreBtn');
-    if (gb) gb.href = priceData.stores.gog.url;
+    if (gb) {
+      gb.href = priceData.stores.gog.url;
+      gb.classList.remove('hidden');
+    }
   }
 
   function renderTable() {
@@ -2478,6 +2484,46 @@ async function loadRegionalPrices(game) {
       }
     }
 
+    const epicAccHtml = stores.epic
+      ? `
+        <div class="store-acc ${openState.epic ? 'open' : ''}" data-store="epic">
+          <button class="store-acc-header" type="button">
+            <div class="store-acc-left">
+              ${ICONS.storeEpic}
+              <div>
+                <div class="store-acc-title">Epic Games</div>
+                <div class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</div>
+              </div>
+            </div>
+            <div class="store-acc-right">
+              ${epicHeaderPrice}
+              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
+            </div>
+          </button>
+          <div class="store-acc-body">${epicBodyHtml}</div>
+        </div>`
+      : '';
+
+    const gogAccHtml = stores.gog
+      ? `
+        <div class="store-acc ${openState.gog ? 'open' : ''}" data-store="gog">
+          <button class="store-acc-header" type="button">
+            <div class="store-acc-left">
+              ${ICONS.storeGog}
+              <div>
+                <div class="store-acc-title">GOG</div>
+                <div class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</div>
+              </div>
+            </div>
+            <div class="store-acc-right">
+              ${gogHeaderPrice}
+              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
+            </div>
+          </button>
+          <div class="store-acc-body">${gogBodyHtml}</div>
+        </div>`
+      : '';
+
     container.innerHTML = `
       <div class="store-accordions">
         <div class="store-acc ${openState.steam ? 'open' : ''}" data-store="steam">
@@ -2496,40 +2542,8 @@ async function loadRegionalPrices(game) {
           </button>
           <div class="store-acc-body">${steamBodyHtml}</div>
         </div>
-
-        <div class="store-acc ${openState.epic ? 'open' : ''}" data-store="epic">
-          <button class="store-acc-header" type="button">
-            <div class="store-acc-left">
-              ${ICONS.storeEpic}
-              <div>
-                <div class="store-acc-title">Epic Games</div>
-                <div class="store-acc-sub">${stores.epic ? escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates)) : escapeHtml(t('clickToExpand'))}</div>
-              </div>
-            </div>
-            <div class="store-acc-right">
-              ${epicHeaderPrice}
-              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
-            </div>
-          </button>
-          <div class="store-acc-body">${epicBodyHtml}</div>
-        </div>
-
-        <div class="store-acc ${openState.gog ? 'open' : ''}" data-store="gog">
-          <button class="store-acc-header" type="button">
-            <div class="store-acc-left">
-              ${ICONS.storeGog}
-              <div>
-                <div class="store-acc-title">GOG</div>
-                <div class="store-acc-sub">${escapeHtml(t('clickToExpand'))}</div>
-              </div>
-            </div>
-            <div class="store-acc-right">
-              ${gogHeaderPrice}
-              <span class="store-acc-chevron">${ICONS.chevronDown}</span>
-            </div>
-          </button>
-          <div class="store-acc-body">${gogBodyHtml}</div>
-        </div>
+        ${epicAccHtml}
+        ${gogAccHtml}
       </div>
     `;
 
