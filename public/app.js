@@ -2271,7 +2271,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, v: '2' })}`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams({ name: game.name, v: '3' })}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;

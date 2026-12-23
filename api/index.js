@@ -1087,30 +1087,47 @@ const CHEAPSHARK_HEADERS = {
   'User-Agent': 'PriceSentry/1.0 (https://github.com/Rusickk/PriceSentry)',
 };
 
-async function resolveCleanStoreUrl(redirectUrl, allowedHostRegex) {
-  if (!redirectUrl) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch(redirectUrl, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: CHEAPSHARK_HEADERS,
-    });
-    const finalUrl = res.url || '';
-    if (!finalUrl) return null;
-    const parsed = new URL(finalUrl);
-    if (allowedHostRegex && !allowedHostRegex.test(parsed.hostname)) {
+async function resolveCleanStoreUrl(startUrl, allowedHostRegex) {
+  if (!startUrl) return null;
+  let current = startUrl;
+  for (let hop = 0; hop < 8; hop++) {
+    let parsed;
+    try {
+      parsed = new URL(current);
+    } catch {
       return null;
     }
-    // Strip all affiliate/tracking query parameters
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    if (allowedHostRegex && allowedHostRegex.test(parsed.hostname)) {
+      return `${parsed.origin}${parsed.pathname}`;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(current, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: CHEAPSHARK_HEADERS,
+      });
+      const loc = res.headers.get('location');
+      res.body?.cancel?.();
+      if (!loc || res.status < 300 || res.status >= 400) break;
+      current = new URL(loc, current).toString();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  try {
+    const parsed = new URL(current);
+    if (!allowedHostRegex || allowedHostRegex.test(parsed.hostname)) {
+      return `${parsed.origin}${parsed.pathname}`;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 async function fetchNexardaStores(gameName = '') {
