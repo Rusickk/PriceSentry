@@ -2443,36 +2443,15 @@ async function loadRegionalPrices(game) {
 
     const steamBodyHtml = buildRegionsTableHtml(priceData.regions, priceData.rates, targetCur, sortMode, t('colSteamPrice'));
 
-    const epicUrl = stores.epic?.url || `https://store.epicgames.com/browse?q=${encodeURIComponent(game.name)}`;
     let epicBodyHtml = '';
     if (stores.epic?.regions?.length) {
       const epicRegionsEnriched = stores.epic.regions.map((r) => {
         const rate = priceData.rates?.[r.currency] || (r.currency === 'GBP' ? 0.79 : 1);
         return { ...r, priceUsd: Number((r.price.final / rate).toFixed(2)) };
       });
-      epicBodyHtml = `
-        ${buildRegionsTableHtml(epicRegionsEnriched, priceData.rates, targetCur, sortMode, 'Epic Games')}
-        <div style="margin-top: 12px; display: flex; justify-content: flex-end;">
-          <a class="store-btn" href="${escapeHtml(epicUrl)}" target="_blank" rel="noopener noreferrer">
-            ${ICONS.storeEpic}
-            <span>${escapeHtml(t('openInEpic'))}</span>
-          </a>
-        </div>
-      `;
-    } else {
-      epicBodyHtml = `
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
-          <div>${
-            stores.epic
-              ? `<strong>$${stores.epic.priceUsd.toFixed(2)} USD</strong> (${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))})`
-              : `<span style="color:var(--text-dim);">${escapeHtml(t('noPriceFound'))}</span>`
-          }</div>
-          <a class="store-btn" href="${escapeHtml(epicUrl)}" target="_blank" rel="noopener noreferrer">
-            ${ICONS.storeEpic}
-            <span>${escapeHtml(t('openInEpic'))}</span>
-          </a>
-        </div>
-      `;
+      epicBodyHtml = buildRegionsTableHtml(epicRegionsEnriched, priceData.rates, targetCur, sortMode, 'Epic Games');
+    } else if (stores.epic) {
+      epicBodyHtml = `<p class="store-acc-note"><strong>$${stores.epic.priceUsd.toFixed(2)} USD</strong> (${escapeHtml(formatConverted(stores.epic.priceUsd, targetCur, priceData.rates))})</p>`;
     }
 
     let gogBodyHtml = `<div class="skeleton" style="height: 180px;"></div>`;

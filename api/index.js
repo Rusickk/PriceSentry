@@ -1142,16 +1142,12 @@ async function fetchNexardaStores(gameName = '') {
     const searchData = await searchRes.json();
     const items = searchData?.results?.items || [];
     const targetNorm = normalizeTitleForMatch(cleanName);
+    // Strict exact normalized title match so base games never match Deluxe/Ultimate/DLC editions
     const match =
       items.find((it) => {
         const stripped = String(it.title || '').replace(/\s*\(\d{4}\)\s*$/, '');
         return normalizeTitleForMatch(stripped) === targetNorm;
-      }) ||
-      items.find((it) => {
-        const stripped = String(it.title || '').replace(/\s*\(\d{4}\)\s*$/, '');
-        return normalizeTitleForMatch(stripped).startsWith(targetNorm);
-      }) ||
-      null;
+      }) || null;
 
     if (!match?.game_info?.id) return null;
     const gameId = match.game_info.id;
@@ -1337,10 +1333,8 @@ async function handleGogRegionalPrices(gameName = '', selectedCc = DEFAULT_CC) {
     const searchData = await fetchJson(searchUrl, 8000);
     const targetNorm = normalizeTitleForMatch(cleanName);
     const products = searchData?.products || [];
-    product =
-      products.find((p) => normalizeTitleForMatch(p.title) === targetNorm) ||
-      products.find((p) => normalizeTitleForMatch(p.title).startsWith(targetNorm) && p.productType === 'game') ||
-      null;
+    // Strict exact normalized title match so base games never match Deluxe/Ultimate/DLC editions
+    product = products.find((p) => normalizeTitleForMatch(p.title) === targetNorm) || null;
   } catch {
     return { found: false, regions: [] };
   }
