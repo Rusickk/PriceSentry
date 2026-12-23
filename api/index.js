@@ -1120,7 +1120,7 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
               priceUsd: Number(deal.price),
               retailUsd: Number(deal.retailPrice),
               discountPercent: Math.round(Number(deal.savings || 0)),
-              url: `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(deal.dealID)}`,
+              url: `https://www.cheapshark.com/redirect?dealID=${deal.dealID}`,
             };
             if (String(deal.storeID) === '25' && !result.epic) {
               result.epic = payload;
@@ -1146,7 +1146,7 @@ async function fetchOtherStoresPrices(appid, gameName = '') {
             priceUsd: Number(best.salePrice),
             retailUsd: Number(best.normalPrice),
             discountPercent: Math.round(Number(best.savings || 0)),
-            url: `https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(best.dealID)}`,
+            url: `https://www.cheapshark.com/redirect?dealID=${best.dealID}`,
           };
         }
       }

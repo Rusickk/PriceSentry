@@ -2288,25 +2288,6 @@ async function loadRegionalPrices(game) {
     const stores = priceData.stores || {};
     const storeCards = [];
 
-    const currentSteamRow = priceData.regions.find((r) => r.cc === state.cc && r.status === 'ok' && r.price);
-    if (currentSteamRow) {
-      storeCards.push(`
-        <a class="store-card" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
-          <div class="store-card-left">
-            <span class="store-card-name">Steam ${ICONS.externalLink}</span>
-            <span class="store-card-sub">${escapeHtml(getRegionDisplayName(currentSteamRow))}</span>
-          </div>
-          ${renderSteamPriceTag({
-            originalPrice: Math.round(currentSteamRow.price.initial * 100),
-            finalPrice: Math.round(currentSteamRow.price.final * 100),
-            currency: currentSteamRow.price.currency,
-            discountPercent: currentSteamRow.price.discountPercent,
-            inline: true,
-            small: true,
-          })}
-        </a>`);
-    }
-
     if (stores.epic) {
       storeCards.push(`
         <a class="store-card" href="${escapeHtml(stores.epic.url)}" target="_blank" rel="noopener noreferrer">
@@ -2351,7 +2332,7 @@ async function loadRegionalPrices(game) {
     subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validPrices.length}${lowStr}`;
 
     const storeStripHtml =
-      storeCards.length > 1 ? `<div class="store-compare-grid">${storeCards.join('')}</div>` : '';
+      storeCards.length > 0 ? `<div class="store-compare-grid">${storeCards.join('')}</div>` : '';
 
     container.innerHTML = `
       ${storeStripHtml}
