@@ -116,10 +116,10 @@ async function getExchangeRates() {
   };
 }
 
-async function fetchSteamLogoUrl(appid) {
-  const cacheKey = `logo_${appid}`;
+async function fetchSteamLogoInfo(appid) {
+  const cacheKey = `logo_info_${appid}`;
   const cached = getCached(cacheKey);
-  if (cached !== null) return cached || null;
+  if (cached !== null) return cached;
 
   try {
     const data = await fetchJson(`https://api.steamcmd.net/v1/info/${appid}`, 5000);
@@ -129,19 +129,29 @@ async function fetchSteamLogoUrl(appid) {
       return obj.russian || obj.english || Object.values(obj)[0] || null;
     };
     const relPath = pick(logoObj?.image2x) || pick(logoObj?.image);
-    if (relPath) {
-      const fullUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/${relPath}`;
-      setCached(cacheKey, fullUrl, 24 * 60 * 60 * 1000);
-      return fullUrl;
-    }
+    const pos = logoObj?.logo_position;
+    const logoPosition = pos?.pinned_position
+      ? {
+          pinned: String(pos.pinned_position),
+          widthPct: Math.min(85, Math.max(15, Number(pos.width_pct) || 45)),
+          heightPct: Math.min(85, Math.max(15, Number(pos.height_pct) || 55)),
+        }
+      : null;
+
+    const info = {
+      url: relPath ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/${relPath}` : null,
+      position: logoPosition,
+    };
+    setCached(cacheKey, info, info.url ? 24 * 60 * 60 * 1000 : 30 * 60 * 1000);
+    return info;
   } catch {
-    // ignore timeout/network error
+    const empty = { url: null, position: null };
+    setCached(cacheKey, empty, 15 * 60 * 1000);
+    return empty;
   }
-  setCached(cacheKey, '', 30 * 60 * 1000);
-  return null;
 }
 
-function buildSteamAssets(appid, browseAssets = null, resolvedLogoUrl = null) {
+function buildSteamAssets(appid, browseAssets = null, logoInfo = null) {
   const base = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}`;
   const resolveAsset = (filename) => {
     if (!filename) return null;
@@ -151,12 +161,16 @@ function buildSteamAssets(appid, browseAssets = null, resolvedLogoUrl = null) {
     return `${base}/${filename}`;
   };
 
+  const resolvedLogoUrl = typeof logoInfo === 'string' ? logoInfo : logoInfo?.url || null;
+  const logoPosition = typeof logoInfo === 'object' ? logoInfo?.position || null : null;
+
   return {
     header: resolveAsset(browseAssets?.header) || `${base}/header.jpg`,
     poster: resolveAsset(browseAssets?.library_capsule_2x || browseAssets?.library_capsule) || `${base}/library_600x900_2x.jpg`,
     posterFallback: resolveAsset(browseAssets?.library_capsule) || `${base}/library_600x900.jpg`,
     hero: resolveAsset(browseAssets?.library_hero_2x || browseAssets?.library_hero) || `${base}/library_hero.jpg`,
     logo: resolvedLogoUrl || resolveAsset(browseAssets?.library_logo_2x || browseAssets?.library_logo) || `${base}/logo.png`,
+    logoPosition,
     capsule: resolveAsset(browseAssets?.main_capsule || browseAssets?.header || browseAssets?.small_capsule_2x || browseAssets?.small_capsule) || `${base}/capsule_616x353.jpg`,
   };
 }
@@ -244,13 +258,13 @@ async function handleHome() {
   }
 
   const candidates = popular.slice(0, 12);
-  const [browseMap, logoUrls] = await Promise.all([
+  const [browseMap, logoInfos] = await Promise.all([
     fetchBrowseItems(candidates.map((g) => g.appid)),
-    Promise.all(candidates.map((g) => fetchSteamLogoUrl(g.appid))),
+    Promise.all(candidates.map((g) => fetchSteamLogoInfo(g.appid))),
   ]);
   candidates.forEach((g, idx) => {
     const bi = browseMap.get(g.appid);
-    g.assets = buildSteamAssets(g.appid, bi?.assets || null, logoUrls[idx]);
+    g.assets = buildSteamAssets(g.appid, bi?.assets || null, logoInfos[idx]);
     g.headerImage = g.assets.header;
   });
 
@@ -574,22 +588,22 @@ async function handleGameDetails(appid) {
       include_reviews: true,
       include_platforms: true,
     }),
-    fetchSteamLogoUrl(appid),
+    fetchSteamLogoInfo(appid),
   ]);
 
   const browseItem = browseMap.status === 'fulfilled' ? browseMap.value.get(Number(appid)) : null;
-  const resolvedLogoUrl = logoRes.status === 'fulfilled' ? logoRes.value : null;
+  const resolvedLogoInfo = logoRes.status === 'fulfilled' ? logoRes.value : null;
 
   if (detailsRes.status === 'fulfilled') {
     const entry = detailsRes.value?.[String(appid)];
     if (entry && entry.success && entry.data) {
-      return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+      return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoInfo);
     }
     try {
       const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 7000, 0);
       const fbEntry = fallbackData?.[String(appid)];
       if (fbEntry && fbEntry.success && fbEntry.data) {
-        return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+        return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoInfo);
       }
     } catch {
       // fall through to reliable IStoreBrowseService payload
@@ -598,7 +612,7 @@ async function handleGameDetails(appid) {
 
   // Reliable IStoreBrowseService fallback (never rate-limited on Vercel)
   if (browseItem) {
-    const assets = buildSteamAssets(appid, browseItem.assets || null, resolvedLogoUrl);
+    const assets = buildSteamAssets(appid, browseItem.assets || null, resolvedLogoInfo);
     const playerCount =
       playersRes.status === 'fulfilled' && playersRes.value?.response?.result === 1
         ? playersRes.value.response.player_count

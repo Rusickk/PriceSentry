@@ -778,6 +778,13 @@ function setupSpotlightControls(pool) {
   resetAutoplay();
 }
 
+function buildLogoPosAttrs(logoPosition) {
+  const pin = logoPosition?.pinned || 'CenterLeft';
+  const w = logoPosition?.widthPct || 45;
+  const h = logoPosition?.heightPct || 55;
+  return `data-pin="${escapeHtml(pin)}" style="--logo-w: ${w}%; --logo-h: ${h}%;"`;
+}
+
 function renderSpotlightHtml(pool) {
   return `
     <div class="container spotlight-wrap" id="spotlightWrap">
@@ -798,7 +805,7 @@ function renderSpotlightHtml(pool) {
                 alt="${escapeHtml(game.name)}"
                 onerror="this.onerror=null; this.src='${escapeHtml(game.headerImage)}';"
               />
-              <div class="spotlight-main">
+              <div class="spotlight-main" ${buildLogoPosAttrs(game.assets.logoPosition)}>
                 <img
                   class="spotlight-logo"
                   src="${escapeHtml(game.assets.logo)}"
@@ -1016,7 +1023,7 @@ async function renderGamePage(appid) {
           alt=""
           onerror="this.onerror=null; this.src='${escapeHtml(heroFallback)}';"
         />
-        <div class="game-hero-logo-wrap">
+        <div class="game-hero-logo-wrap" ${buildLogoPosAttrs(game.assets.logoPosition)}>
           <img
             class="hero-logo"
             src="${escapeHtml(game.assets.logo)}"
