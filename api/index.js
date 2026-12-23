@@ -1399,7 +1399,7 @@ async function findEgdataOffer(gameName = '', cc = DEFAULT_CC, isDlc = false) {
   const cleanName = (gameName || '').trim();
   if (!cleanName || !getEgdataApiKey()) return null;
   const search = await egdataFetchJson(
-    `/v1/search?title=${encodeURIComponent(cleanName)}&country=${cc.toUpperCase()}&limit=12`,
+    `/v1/search?title=${encodeURIComponent(cleanName)}&country=${cc.toUpperCase()}&limit=15`,
     7000
   );
   const items = Array.isArray(search?.data) ? search.data : [];
@@ -1407,49 +1407,67 @@ async function findEgdataOffer(gameName = '', cc = DEFAULT_CC, isDlc = false) {
   const exactMatches = items.filter((it) => normalizeTitleForMatch(it?.title) === targetNorm);
   if (!exactMatches.length) return null;
 
-  const preferred = isDlc
-    ? exactMatches.find((it) => it.offerType === 'DLC' || it.offerType === 'ADD_ON') || exactMatches[0]
-    : exactMatches.find((it) => it.offerType === 'BASE_GAME') ||
-      exactMatches.find((it) => !['DLC', 'ADD_ON', 'CONSUMABLE', 'DIGITAL_EXTRA', 'OTHERS'].includes(it.offerType)) ||
-      null;
+  const candidates = isDlc
+    ? exactMatches.filter((it) => it.offerType === 'DLC' || it.offerType === 'ADD_ON')
+    : exactMatches.filter((it) => it.offerType === 'BASE_GAME');
+  const pool = (candidates.length ? candidates : exactMatches.filter((it) => !['CONSUMABLE', 'DIGITAL_EXTRA', 'OTHERS'].includes(it.offerType))).slice(0, 5);
+  if (!pool.length) return null;
 
-  if (!preferred?.id) return null;
-  const detail = await egdataFetchJson(`/v1/offers/${encodeURIComponent(preferred.id)}?country=${cc.toUpperCase()}`, 7000);
-  const offer = detail?.data || detail || preferred;
-  const storeUrl = buildEpicStoreUrlFromOffer(offer);
-  return {
-    id: preferred.id,
-    title: offer.title || preferred.title,
-    offerType: offer.offerType || preferred.offerType,
-    storeUrl,
-  };
+  const evaluated = await Promise.all(
+    pool.map(async (cand) => {
+      const [detail, selPriceRaw, usPriceRaw] = await Promise.all([
+        egdataFetchJson(`/v1/offers/${encodeURIComponent(cand.id)}?country=${cc.toUpperCase()}`, 6500),
+        egdataFetchJson(`/v1/offers/${encodeURIComponent(cand.id)}/price?country=${cc.toUpperCase()}`, 6000),
+        cc.toUpperCase() === 'US'
+          ? Promise.resolve(null)
+          : egdataFetchJson(`/v1/offers/${encodeURIComponent(cand.id)}/price?country=US`, 6000),
+      ]);
+      const offer = detail?.data || detail || cand;
+      const storeUrl = buildEpicStoreUrlFromOffer(offer);
+      const selPrice = parseEgdataPricePayload(selPriceRaw);
+      const usPrice = cc.toUpperCase() === 'US' ? selPrice : parseEgdataPricePayload(usPriceRaw);
+      const picked = selPrice || usPrice;
+      if (!storeUrl || !picked) return null;
+
+      let score = 0;
+      if (selPrice) score += 100;
+      if (!offer.prePurchase) score += 20;
+      if (picked.discountPercent > 0) score += 15;
+      if (offer.urlSlug && !/^[0-9a-f]{24,}$/i.test(offer.urlSlug)) score += 10;
+      if (offer.productSlug || (Array.isArray(offer.offerMappings) && offer.offerMappings.length)) score += 5;
+
+      return {
+        id: cand.id,
+        title: offer.title || cand.title,
+        offerType: offer.offerType || cand.offerType,
+        storeUrl,
+        selPrice,
+        picked,
+        score,
+      };
+    })
+  );
+
+  const valid = evaluated.filter(Boolean).sort((a, b) => b.score - a.score);
+  return valid[0] || null;
 }
 
 async function fetchEgdataSummary(gameName = '', selectedCc = DEFAULT_CC, isDlc = false) {
   if (!getEgdataApiKey()) return null;
-  const offer = await findEgdataOffer(gameName, selectedCc, isDlc);
-  if (!offer?.id || !offer.storeUrl) return null;
-
-  const [selPriceRaw, usPriceRaw, ratesInfo] = await Promise.all([
-    egdataFetchJson(`/v1/offers/${encodeURIComponent(offer.id)}/price?country=${selectedCc.toUpperCase()}`, 6000),
-    selectedCc.toUpperCase() === 'US'
-      ? Promise.resolve(null)
-      : egdataFetchJson(`/v1/offers/${encodeURIComponent(offer.id)}/price?country=US`, 6000),
+  const [offer, ratesInfo] = await Promise.all([
+    findEgdataOffer(gameName, selectedCc, isDlc),
     getExchangeRates(),
   ]);
+  if (!offer?.id || !offer.storeUrl || !offer.picked) return null;
 
-  const selPrice = parseEgdataPricePayload(selPriceRaw);
-  const usPrice = selectedCc.toUpperCase() === 'US' ? selPrice : parseEgdataPricePayload(usPriceRaw);
-  const picked = selPrice || usPrice;
-  if (!picked) return null;
-
+  const picked = offer.picked;
   const rate = ratesInfo.rates[picked.currency] || 1;
   const priceUsd = picked.currency === 'USD' ? picked.final : Number((picked.final / rate).toFixed(2));
   const retailUsd = picked.currency === 'USD' ? picked.initial : Number((picked.initial / rate).toFixed(2));
 
   return {
     offerId: offer.id,
-    cc: selPrice ? selectedCc : 'us',
+    cc: offer.selPrice ? selectedCc : 'us',
     currency: picked.currency,
     price: picked.final,
     retail: picked.initial,
