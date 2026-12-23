@@ -3,6 +3,7 @@ const searchInput = document.getElementById('searchInput');
 const searchDropdown = document.getElementById('searchDropdown');
 const navAuth = document.getElementById('navAuth');
 const mobileBottomNav = document.getElementById('mobileBottomNav');
+const localePickerWrap = document.getElementById('localePickerWrap');
 
 const lightbox = document.getElementById('lightbox');
 const lightboxImg = document.getElementById('lightboxImg');
@@ -11,7 +12,212 @@ const lightboxClose = document.getElementById('lightboxClose');
 const lightboxPrev = document.getElementById('lightboxPrev');
 const lightboxNext = document.getElementById('lightboxNext');
 
+const I18N = {
+  ru: {
+    siteTitle: 'PriceSentry — Игры и цены Steam по регионам',
+    searchPlaceholder: 'Поиск игры в Steam...',
+    searching: 'Поиск...',
+    nothingFound: 'Ничего не найдено',
+    searchError: 'Ошибка поиска',
+    loginSteam: 'Войти через Steam',
+    loginShort: 'Войти',
+    wishlistNav: 'Список желаемого',
+    wishlistShort: 'Желаемое',
+    homeShort: 'Главная',
+    steamProfile: 'Профиль Steam',
+    logout: 'Выйти',
+    regionHeader: 'Регион',
+    languageHeader: 'Язык',
+    regionSearchPlaceholder: 'Поиск региона...',
+    tabPopular: 'Популярное',
+    tabTopOnline: 'Топ по онлайну',
+    tabSpecials: 'Скидки',
+    tabNewReleases: 'Новинки',
+    tabComingSoon: 'Скоро выйдут',
+    loadingGames: 'Загрузка игр...',
+    allLoaded: 'Все игры загружены',
+    free: 'Бесплатно',
+    soon: 'СКОРО',
+    openInSteam: 'Открыть в Steam',
+    releaseDate: 'Выход',
+    developer: 'Разработчик',
+    publisher: 'Издатель',
+    discountEndsIn: 'Скидка закончится через',
+    daysShort: 'дн.',
+    secInfo: 'Информация',
+    secOnline: 'Онлайн',
+    secMedia: 'Медиа',
+    secPrices: 'Цены',
+    secDlcEditions: 'DLC и издания',
+    secEditions: 'Издания',
+    secDlcOnly: 'Дополнения (DLC)',
+    editionsSubtitle: 'Издания и наборы',
+    dlcsSubtitle: 'Дополнения',
+    secAbout: 'Об игре',
+    secRequirements: 'Системные требования',
+    secLanguages: 'Языки',
+    secLanguagesFull: 'Поддерживаемые языки',
+    secReviews: 'Рейтинг',
+    secReviewsFull: 'Рейтинг пользователей',
+    onlineChartTitle: 'График онлайна',
+    loadingHistory: 'Загрузка истории игроков...',
+    range24h: 'Сегодня',
+    range7d: 'Неделя',
+    range30d: 'Месяц',
+    range1y: 'Год',
+    rangeAll: 'Всё время',
+    nowPlaying: 'Сейчас в игре',
+    periodPeak: 'Пик за период',
+    periodAvg: 'Средний онлайн',
+    allTimePeak: 'Рекорд за всё время',
+    playersWord: 'игроков',
+    pointsOnChart: 'Точек на графике',
+    videosWord: 'видео',
+    screenshotsWord: 'скриншотов',
+    pricesTitle: 'Цены по регионам',
+    loadingPrices: 'Загрузка цен...',
+    currencyLabel: 'Валюта:',
+    sortCheapest: 'Сначала дешевле',
+    sortExpensive: 'Сначала дороже',
+    sortRegion: 'По региону',
+    colRegion: 'Регион',
+    colSteamPrice: 'Цена в Steam',
+    colDiscount: 'Скидка',
+    colInCurrency: 'В',
+    unavailableRegion: 'Недоступно в регионе',
+    minBadge: 'Минимум',
+    regionsCount: 'Регионов',
+    availableCount: 'Доступно',
+    colLang: 'Язык',
+    colUiSubs: 'Интерфейс и субтитры',
+    colAudio: 'Озвучка',
+    steamRating: 'Оценка в Steam',
+    positive: 'Положительных',
+    negative: 'Отрицательных',
+    totalReviews: 'Всего отзывов',
+    wishlistTitle: 'Список желаемого Steam',
+    wishlistSignInPrompt: 'Войди через Steam, чтобы синхронизировать свой список желаемого.',
+    wishlistSortDate: 'Новые в списке',
+    wishlistSortDiscount: 'Сначала со скидкой',
+    wishlistSortPrice: 'Сначала дешевле',
+    refresh: 'Обновить',
+    wishlistEmptyTitle: 'Список желаемого пуст или скрыт настройками приватности',
+    wishlistEmptyDesc: 'Проверь в настройках профиля Steam, что пункт «Сведения об играх» установлен как «Открытый».',
+    loadError: 'Ошибка загрузки',
+    retry: 'Повторить',
+    toHome: 'На главную',
+    footerRegionPrefix: 'PriceSentry · Регион витрины:',
+    footerSource: 'Данные из Steam Store API',
+  },
+  en: {
+    siteTitle: 'PriceSentry — Steam Games & Regional Prices',
+    searchPlaceholder: 'Search Steam games...',
+    searching: 'Searching...',
+    nothingFound: 'Nothing found',
+    searchError: 'Search error',
+    loginSteam: 'Sign in with Steam',
+    loginShort: 'Sign in',
+    wishlistNav: 'Wishlist',
+    wishlistShort: 'Wishlist',
+    homeShort: 'Home',
+    steamProfile: 'Steam Profile',
+    logout: 'Sign out',
+    regionHeader: 'Region',
+    languageHeader: 'Language',
+    regionSearchPlaceholder: 'Search region...',
+    tabPopular: 'Popular',
+    tabTopOnline: 'Top Online',
+    tabSpecials: 'Specials',
+    tabNewReleases: 'New Releases',
+    tabComingSoon: 'Coming Soon',
+    loadingGames: 'Loading games...',
+    allLoaded: 'All games loaded',
+    free: 'Free',
+    soon: 'SOON',
+    openInSteam: 'Open in Steam',
+    releaseDate: 'Release',
+    developer: 'Developer',
+    publisher: 'Publisher',
+    discountEndsIn: 'Sale ends in',
+    daysShort: 'd',
+    secInfo: 'Info',
+    secOnline: 'Online',
+    secMedia: 'Media',
+    secPrices: 'Prices',
+    secDlcEditions: 'DLC & Editions',
+    secEditions: 'Editions',
+    secDlcOnly: 'Downloadable Content (DLC)',
+    editionsSubtitle: 'Editions & Bundles',
+    dlcsSubtitle: 'DLCs',
+    secAbout: 'About',
+    secRequirements: 'System Requirements',
+    secLanguages: 'Languages',
+    secLanguagesFull: 'Supported Languages',
+    secReviews: 'Reviews',
+    secReviewsFull: 'User Reviews',
+    onlineChartTitle: 'Player Count',
+    loadingHistory: 'Loading player history...',
+    range24h: 'Today',
+    range7d: 'Week',
+    range30d: 'Month',
+    range1y: 'Year',
+    rangeAll: 'All Time',
+    nowPlaying: 'In-Game Now',
+    periodPeak: 'Period Peak',
+    periodAvg: 'Average',
+    allTimePeak: 'All-Time Peak',
+    playersWord: 'players',
+    pointsOnChart: 'Data points',
+    videosWord: 'videos',
+    screenshotsWord: 'screenshots',
+    pricesTitle: 'Regional Steam Prices',
+    loadingPrices: 'Loading prices...',
+    currencyLabel: 'Currency:',
+    sortCheapest: 'Cheapest first',
+    sortExpensive: 'Most expensive',
+    sortRegion: 'By region',
+    colRegion: 'Region',
+    colSteamPrice: 'Steam Price',
+    colDiscount: 'Discount',
+    colInCurrency: 'In',
+    unavailableRegion: 'Unavailable in this region',
+    minBadge: 'Lowest',
+    regionsCount: 'Regions',
+    availableCount: 'Available',
+    colLang: 'Language',
+    colUiSubs: 'Interface & Subtitles',
+    colAudio: 'Full Audio',
+    steamRating: 'Steam Rating',
+    positive: 'Positive',
+    negative: 'Negative',
+    totalReviews: 'Total Reviews',
+    wishlistTitle: 'Steam Wishlist',
+    wishlistSignInPrompt: 'Sign in with Steam to sync your wishlist.',
+    wishlistSortDate: 'Recently added',
+    wishlistSortDiscount: 'Biggest discount',
+    wishlistSortPrice: 'Lowest price',
+    refresh: 'Refresh',
+    wishlistEmptyTitle: 'Wishlist is empty or hidden by privacy settings',
+    wishlistEmptyDesc: 'Make sure "Game details" is set to "Public" in your Steam Privacy Settings.',
+    loadError: 'Loading error',
+    retry: 'Retry',
+    toHome: 'Back to Home',
+    footerRegionPrefix: 'PriceSentry · Store region:',
+    footerSource: 'Powered by Steam Store API',
+  },
+};
+
 const state = {
+  cc: localStorage.getItem('ps_cc') || 'md',
+  lang: localStorage.getItem('ps_lang') === 'en' ? 'en' : 'ru',
+  regions: [
+    { cc: 'md', code: 'MD', nameRu: 'Молдова', nameEn: 'Moldova', currency: 'USD' },
+    { cc: 'us', code: 'US', nameRu: 'США', nameEn: 'United States', currency: 'USD' },
+    { cc: 'de', code: 'EU', nameRu: 'Евросоюз', nameEn: 'European Union', currency: 'EUR' },
+    { cc: 'ua', code: 'UA', nameRu: 'Украина', nameEn: 'Ukraine', currency: 'UAH' },
+    { cc: 'ru', code: 'RU', nameRu: 'Россия', nameEn: 'Russia', currency: 'RUB' },
+    { cc: 'kz', code: 'KZ', nameRu: 'Казахстан', nameEn: 'Kazakhstan', currency: 'KZT' },
+  ],
   compareCurrency: localStorage.getItem('steamhub_currency') || 'USD',
   activeTab: 'popular',
   homeData: null,
@@ -28,6 +234,166 @@ const state = {
   lightboxIdx: 0,
   activeHls: null,
 };
+
+function t(key) {
+  return I18N[state.lang]?.[key] || I18N.ru[key] || key;
+}
+
+function getLocaleCode() {
+  return state.lang === 'en' ? 'en-US' : 'ru-RU';
+}
+
+function apiParams(extra = {}) {
+  const sp = new URLSearchParams({ cc: state.cc, lang: state.lang });
+  for (const [k, v] of Object.entries(extra)) {
+    if (v != null && v !== '') sp.set(k, String(v));
+  }
+  return sp.toString();
+}
+
+function getRegionInfo(cc = state.cc) {
+  return state.regions.find((r) => r.cc === cc) || { cc: cc.toLowerCase(), code: cc.toUpperCase(), nameRu: cc.toUpperCase(), nameEn: cc.toUpperCase(), currency: 'USD' };
+}
+
+function getRegionDisplayName(r) {
+  return state.lang === 'en' ? (r.nameEn || r.name || r.code) : (r.nameRu || r.name || r.code);
+}
+
+function applyStaticTranslations() {
+  document.documentElement.lang = state.lang;
+  if (searchInput) searchInput.placeholder = t('searchPlaceholder');
+  const reg = getRegionInfo(state.cc);
+  const footerReg = document.getElementById('footerRegionText');
+  if (footerReg) {
+    footerReg.textContent = `${t('footerRegionPrefix')} ${getRegionDisplayName(reg)} (${reg.code})`;
+  }
+  const footerSrc = document.getElementById('footerSourceText');
+  if (footerSrc) footerSrc.textContent = t('footerSource');
+}
+
+async function loadRegionsList() {
+  try {
+    const res = await fetch('/api/regions');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.regions) && data.regions.length) {
+      state.regions = data.regions;
+      renderLocalePicker();
+      applyStaticTranslations();
+    }
+  } catch {
+    // keep built-in list
+  }
+}
+
+function setRegionOrLang({ cc, lang, manualRegion = false }) {
+  let changed = false;
+  if (cc && cc !== state.cc) {
+    state.cc = cc;
+    localStorage.setItem('ps_cc', cc);
+    if (manualRegion) localStorage.setItem('ps_cc_manual', '1');
+    changed = true;
+  }
+  if (lang && lang !== state.lang) {
+    state.lang = lang;
+    localStorage.setItem('ps_lang', lang);
+    changed = true;
+  }
+  if (!changed) return;
+  state.homeData = null;
+  state.catalogCache = {};
+  applyStaticTranslations();
+  renderLocalePicker();
+  renderNavAuth();
+  renderRoute();
+}
+
+function renderLocalePicker() {
+  if (!localePickerWrap) return;
+  const currentReg = getRegionInfo(state.cc);
+  const flagCode = (currentReg.code || currentReg.cc).toLowerCase();
+
+  localePickerWrap.innerHTML = `
+    <button class="locale-trigger" id="localeTrigger" type="button" title="${escapeHtml(getRegionDisplayName(currentReg))}">
+      <img class="region-flag-icon" src="https://flagcdn.com/w40/${escapeHtml(flagCode)}.png" alt="${escapeHtml(currentReg.code)}" />
+      <span>${escapeHtml(currentReg.code)}</span>
+      <span class="locale-trigger-sep">/</span>
+      <span>${state.lang.toUpperCase()}</span>
+    </button>
+    <div class="locale-popover hidden" id="localePopover">
+      <div class="locale-col-regions">
+        <div class="locale-col-header">${escapeHtml(t('regionHeader'))}</div>
+        <input class="locale-search" id="localeRegionSearch" type="search" placeholder="${escapeHtml(t('regionSearchPlaceholder'))}" autocomplete="off" />
+        <div class="locale-regions-list" id="localeRegionsList"></div>
+      </div>
+      <div class="locale-col-langs">
+        <div class="locale-col-header">${escapeHtml(t('languageHeader'))}</div>
+        <button class="locale-lang-btn ${state.lang === 'ru' ? 'active' : ''}" type="button" data-lang="ru">
+          <span>Русский</span><span>RU</span>
+        </button>
+        <button class="locale-lang-btn ${state.lang === 'en' ? 'active' : ''}" type="button" data-lang="en">
+          <span>English</span><span>EN</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  const trigger = document.getElementById('localeTrigger');
+  const popover = document.getElementById('localePopover');
+  const regionSearch = document.getElementById('localeRegionSearch');
+  const listEl = document.getElementById('localeRegionsList');
+
+  function paintRegions(filter = '') {
+    const q = filter.trim().toLowerCase();
+    const filtered = state.regions.filter((r) => {
+      if (!q) return true;
+      return (
+        r.nameRu.toLowerCase().includes(q) ||
+        r.nameEn.toLowerCase().includes(q) ||
+        r.code.toLowerCase().includes(q) ||
+        r.currency.toLowerCase().includes(q)
+      );
+    });
+    listEl.innerHTML = filtered
+      .map((r) => {
+        const fc = (r.code || r.cc).toLowerCase();
+        return `
+          <button class="locale-region-btn ${r.cc === state.cc ? 'active' : ''}" type="button" data-cc="${escapeHtml(r.cc)}">
+            <img class="region-flag-icon" src="https://flagcdn.com/w40/${escapeHtml(fc)}.png" alt="${escapeHtml(r.code)}" loading="lazy" />
+            <span class="locale-region-name">${escapeHtml(getRegionDisplayName(r))}</span>
+            <span class="locale-region-cur">${escapeHtml(r.currency)}</span>
+          </button>`;
+      })
+      .join('');
+
+    listEl.querySelectorAll('.locale-region-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        popover.classList.add('hidden');
+        setRegionOrLang({ cc: btn.dataset.cc, manualRegion: true });
+      });
+    });
+  }
+
+  paintRegions('');
+
+  regionSearch?.addEventListener('input', () => paintRegions(regionSearch.value));
+
+  trigger?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = popover.classList.contains('hidden');
+    popover.classList.toggle('hidden');
+    if (willOpen) {
+      regionSearch?.focus();
+    }
+  });
+
+  popover?.querySelectorAll('.locale-lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      popover.classList.add('hidden');
+      setRegionOrLang({ lang: btn.dataset.lang });
+    });
+  });
+}
 
 const ICONS = {
   chevronLeft: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
@@ -55,6 +421,31 @@ const CURRENCY_SYMBOLS = {
   CNY: '¥',
   JPY: '¥',
   INR: '₹',
+  CAD: 'CA$',
+  AUD: 'A$',
+  NZD: 'NZ$',
+  CHF: 'CHF',
+  NOK: 'kr',
+  KRW: '₩',
+  TWD: 'NT$',
+  HKD: 'HK$',
+  SGD: 'S$',
+  MYR: 'RM',
+  THB: '฿',
+  VND: '₫',
+  IDR: 'Rp',
+  PHP: '₱',
+  MXN: 'MX$',
+  CLP: 'CLP$',
+  COP: 'COL$',
+  PEN: 'S/',
+  UYU: '$U',
+  ZAR: 'R',
+  SAR: 'SAR',
+  AED: 'AED',
+  ILS: '₪',
+  KWD: 'KD',
+  QAR: 'QR',
 };
 
 function escapeHtml(str = '') {
@@ -86,10 +477,10 @@ function sanitizeSteamHtml(html = '') {
 
 function formatCents(cents, currency = 'USD') {
   if (cents == null) return '—';
-  if (cents === 0) return 'Бесплатно';
+  if (cents === 0) return t('free');
   const amount = cents / 100;
   const sym = CURRENCY_SYMBOLS[currency] || currency;
-  const formatted = new Intl.NumberFormat('ru-RU', {
+  const formatted = new Intl.NumberFormat(getLocaleCode(), {
     maximumFractionDigits: amount >= 100 ? 0 : 2,
   }).format(amount);
   return currency === 'USD' || currency === 'GBP' || currency === 'EUR'
@@ -102,7 +493,7 @@ function formatConverted(usdAmount, targetCurrency, rates) {
   const rate = rates?.[targetCurrency] || 1;
   const val = usdAmount * rate;
   const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
-  const formatted = new Intl.NumberFormat('ru-RU', {
+  const formatted = new Intl.NumberFormat(getLocaleCode(), {
     maximumFractionDigits: targetCurrency === 'USD' || targetCurrency === 'EUR' ? 2 : 0,
   }).format(val);
   return targetCurrency === 'USD' || targetCurrency === 'EUR'
@@ -120,7 +511,7 @@ function renderSteamPriceTag({ originalPrice, finalPrice, currency = 'USD', disc
     return `
       <div class="${cls}">
         <div class="steam-price-values">
-          <span class="steam-price-now steam-price-free">Бесплатно</span>
+          <span class="steam-price-now steam-price-free">${escapeHtml(t('free'))}</span>
         </div>
       </div>`;
   }
@@ -299,6 +690,16 @@ async function loadCurrentUser() {
         }));
       }
       state.user = merged;
+
+      // Auto-select region from Steam profile if user hasn't manually chosen one
+      if (data.countryCode && !localStorage.getItem('ps_cc_manual') && data.countryCode !== state.cc) {
+        state.cc = data.countryCode;
+        localStorage.setItem('ps_cc', data.countryCode);
+        state.homeData = null;
+        state.catalogCache = {};
+        applyStaticTranslations();
+        renderLocalePicker();
+      }
     }
   } catch {
     state.user = null;
@@ -324,28 +725,28 @@ function renderMobileBottomNav() {
       </button>
       <div class="mobile-profile-sheet hidden" id="mobileProfileSheet">
         <a class="user-menu-item" href="${escapeHtml(state.user.profileUrl)}" target="_blank" rel="noopener noreferrer">
-          <span>Профиль Steam</span>
+          <span>${escapeHtml(t('steamProfile'))}</span>
           ${ICONS.externalLink}
         </a>
-        <button class="user-menu-item user-menu-item--danger" id="mobileLogoutBtn" type="button">Выйти</button>
+        <button class="user-menu-item user-menu-item--danger" id="mobileLogoutBtn" type="button">${escapeHtml(t('logout'))}</button>
       </div>`
     : `
       <a class="mobile-nav-item" href="/auth/steam">
         <span class="mobile-nav-icon-wrap">${ICONS.user}</span>
-        <span>Войти</span>
+        <span>${escapeHtml(t('loginShort'))}</span>
       </a>`;
 
   mobileBottomNav.innerHTML = `
     <a class="mobile-nav-item ${page === 'home' ? 'active' : ''}" href="#/">
       <span class="mobile-nav-icon-wrap">${ICONS.home}</span>
-      <span>Главная</span>
+      <span>${escapeHtml(t('homeShort'))}</span>
     </a>
     <a class="mobile-nav-item ${page === 'wishlist' ? 'active' : ''}" href="#/wishlist">
       <span class="mobile-nav-icon-wrap">
         ${ICONS.star}
         ${wishCount != null ? `<span class="mobile-nav-count" id="mobileWishlistCount">${wishCount}</span>` : ''}
       </span>
-      <span>Желаемое</span>
+      <span>${escapeHtml(t('wishlistShort'))}</span>
     </a>
     ${profileItemHtml}
   `;
@@ -370,7 +771,7 @@ function renderNavAuth() {
   if (!navAuth) return;
   renderMobileBottomNav();
   if (!state.user) {
-    navAuth.innerHTML = `<a class="btn btn-primary" href="/auth/steam">Войти через Steam</a>`;
+    navAuth.innerHTML = `<a class="btn btn-primary" href="/auth/steam">${escapeHtml(t('loginSteam'))}</a>`;
     return;
   }
 
@@ -389,7 +790,7 @@ function renderNavAuth() {
   navAuth.innerHTML = `
     <a class="nav-wishlist-link" href="#/wishlist">
       ${ICONS.star}
-      <span>Список желаемого</span>
+      <span>${escapeHtml(t('wishlistNav'))}</span>
       ${countHtml}
     </a>
     <button class="user-trigger" id="userTrigger" type="button">
@@ -397,12 +798,12 @@ function renderNavAuth() {
       <span class="user-name">${escapeHtml(state.user.name)}</span>
     </button>
     <div class="user-menu hidden" id="userMenu">
-      <a class="user-menu-item" href="#/wishlist">Список желаемого</a>
+      <a class="user-menu-item" href="#/wishlist">${escapeHtml(t('wishlistNav'))}</a>
       <a class="user-menu-item" href="${escapeHtml(state.user.profileUrl)}" target="_blank" rel="noopener noreferrer">
-        <span>Профиль Steam</span>
+        <span>${escapeHtml(t('steamProfile'))}</span>
         ${ICONS.externalLink}
       </a>
-      <button class="user-menu-item user-menu-item--danger" id="logoutBtn" type="button">Выйти</button>
+      <button class="user-menu-item user-menu-item--danger" id="logoutBtn" type="button">${escapeHtml(t('logout'))}</button>
     </div>
   `;
 
@@ -430,6 +831,9 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#mobileBottomNav')) {
     document.getElementById('mobileProfileSheet')?.classList.add('hidden');
   }
+  if (!e.target.closest('#localePickerWrap')) {
+    document.getElementById('localePopover')?.classList.add('hidden');
+  }
 });
 
 /* ==================== ROUTER ==================== */
@@ -454,10 +858,10 @@ async function renderRoute() {
   if (route.page === 'game') {
     await renderGamePage(route.appid);
   } else if (route.page === 'wishlist') {
-    document.title = 'Список желаемого — PriceSentry';
+    document.title = `${t('wishlistNav')} — PriceSentry`;
     await renderWishlistPage(false);
   } else {
-    document.title = 'PriceSentry — Игры и цены Steam по регионам';
+    document.title = t('siteTitle');
     await renderHomePage();
   }
 }
@@ -497,12 +901,12 @@ document.addEventListener('click', (e) => {
 
 async function performSearch(q) {
   searchDropdown.classList.remove('hidden');
-  searchDropdown.innerHTML = `<div class="search-empty">Поиск...</div>`;
+  searchDropdown.innerHTML = `<div class="search-empty">${escapeHtml(t('searching'))}</div>`;
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const res = await fetch(`/api/search?${apiParams({ q })}`);
     const data = await res.json();
     if (!data.items?.length) {
-      searchDropdown.innerHTML = `<div class="search-empty">Ничего не найдено</div>`;
+      searchDropdown.innerHTML = `<div class="search-empty">${escapeHtml(t('nothingFound'))}</div>`;
       return;
     }
     searchDropdown.innerHTML = data.items
@@ -571,10 +975,10 @@ async function fetchCatalogBatch(tab) {
 
   state.catalogLoading = true;
   const loader = document.getElementById('catalogLoader');
-  if (loader) loader.textContent = 'Загрузка игр...';
+  if (loader) loader.textContent = t('loadingGames');
 
   try {
-    const res = await fetch(`/api/catalog?tab=${encodeURIComponent(tab)}&start=${bucket.nextStart}&count=50`);
+    const res = await fetch(`/api/catalog?${apiParams({ tab, start: bucket.nextStart, count: 50 })}`);
     if (!res.ok) throw new Error('Ошибка загрузки каталога');
     const data = await res.json();
 
@@ -611,7 +1015,7 @@ async function fetchCatalogBatch(tab) {
 function updateCatalogMeta(bucket) {
   const loader = document.getElementById('catalogLoader');
   if (loader) {
-    loader.textContent = bucket.hasMore ? '' : 'Все игры загружены';
+    loader.textContent = bucket.hasMore ? '' : t('allLoaded');
   }
 }
 
@@ -634,17 +1038,17 @@ async function renderHomePage() {
   if (!state.homeData) {
     renderHomeSkeleton();
     try {
-      const res = await fetch('/api/home');
-      if (!res.ok) throw new Error('Не удалось загрузить данные Steam');
+      const res = await fetch(`/api/home?${apiParams()}`);
+      if (!res.ok) throw new Error(t('loadError'));
       state.homeData = await res.json();
       state.spotlightIdx = 0;
     } catch (err) {
       appRoot.innerHTML = `
         <div class="container">
           <div class="error-box">
-            <h2>Не удалось загрузить данные Steam</h2>
+            <h2>${escapeHtml(t('loadError'))}</h2>
             <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
-            <button class="btn btn-primary" onclick="location.reload()">Повторить</button>
+            <button class="btn btn-primary" onclick="location.reload()">${escapeHtml(t('retry'))}</button>
           </div>
         </div>`;
       return;
@@ -655,11 +1059,11 @@ async function renderHomePage() {
   const spotlightPool = (data.spotlight?.length ? data.spotlight : data.popular).slice(0, 6);
 
   const tabsMeta = [
-    { key: 'popular', label: 'Популярное' },
-    { key: 'topOnline', label: 'Топ по онлайну' },
-    { key: 'specials', label: 'Скидки' },
-    { key: 'newReleases', label: 'Новинки' },
-    { key: 'comingSoon', label: 'Скоро выйдут' },
+    { key: 'popular', label: t('tabPopular') },
+    { key: 'topOnline', label: t('tabTopOnline') },
+    { key: 'specials', label: t('tabSpecials') },
+    { key: 'newReleases', label: t('tabNewReleases') },
+    { key: 'comingSoon', label: t('tabComingSoon') },
   ];
 
   const bucket = state.catalogCache[state.activeTab];
@@ -878,9 +1282,9 @@ function renderCornerRibbon({ isDlc, isComingSoon, releaseDateText }) {
     const raw = (releaseDateText || '').trim();
     const isGenericSoon =
       !raw || /ещё не объяв|еще не объяв|будет объяв|скоро|coming soon|to be announced|tba/i.test(raw);
-    const label = isGenericSoon ? 'СКОРО' : raw;
+    const label = isGenericSoon ? t('soon') : raw;
     return `
-      <span class="dlc-ribbon dlc-ribbon--soon" title="Скоро выйдет: ${escapeHtml(label)}">
+      <span class="dlc-ribbon dlc-ribbon--soon" title="${escapeHtml(label)}">
         <span class="dlc-ribbon-band">
           ${isGenericSoon ? `<span class="dlc-ribbon-circle">${ICONS.clock}</span>` : ''}
           <span>${escapeHtml(label)}</span>
@@ -945,16 +1349,16 @@ async function renderGamePage(appid) {
 
   let game;
   try {
-    const res = await fetch(`/api/game/${appid}`);
-    if (!res.ok) throw new Error('Игра не найдена или Steam временно ограничил запрос');
+    const res = await fetch(`/api/game/${appid}?${apiParams()}`);
+    if (!res.ok) throw new Error(t('loadError'));
     game = await res.json();
   } catch (err) {
     appRoot.innerHTML = `
       <div class="container">
         <div class="error-box">
-          <h2>Ошибка загрузки</h2>
+          <h2>${escapeHtml(t('loadError'))}</h2>
           <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
-          <a href="#/" class="btn btn-primary">На главную</a>
+          <a href="#/" class="btn btn-primary">${escapeHtml(t('toHome'))}</a>
         </div>
       </div>`;
     return;
@@ -1007,35 +1411,35 @@ async function renderGamePage(appid) {
   );
 
   const navItems = [
-    { id: 'sec-info', label: 'Информация' },
-    ...(showOnline ? [{ id: 'sec-online', label: 'Онлайн' }] : []),
-    ...(hasMedia ? [{ id: 'sec-media', label: 'Медиа' }] : []),
-    ...(showPrices ? [{ id: 'sec-prices', label: 'Цены' }] : []),
-    ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? 'DLC и издания' : 'Издания' }] : []),
-    ...(hasAbout ? [{ id: 'sec-about', label: 'Об игре' }] : []),
-    ...(hasRequirements ? [{ id: 'sec-requirements', label: 'Системные требования' }] : []),
-    ...(hasLanguages ? [{ id: 'sec-languages', label: 'Языки' }] : []),
-    ...(hasReviews ? [{ id: 'sec-reviews', label: 'Рейтинг' }] : []),
+    { id: 'sec-info', label: t('secInfo') },
+    ...(showOnline ? [{ id: 'sec-online', label: t('secOnline') }] : []),
+    ...(hasMedia ? [{ id: 'sec-media', label: t('secMedia') }] : []),
+    ...(showPrices ? [{ id: 'sec-prices', label: t('secPrices') }] : []),
+    ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? t('secDlcEditions') : t('secEditions') }] : []),
+    ...(hasAbout ? [{ id: 'sec-about', label: t('secAbout') }] : []),
+    ...(hasRequirements ? [{ id: 'sec-requirements', label: t('secRequirements') }] : []),
+    ...(hasLanguages ? [{ id: 'sec-languages', label: t('secLanguages') }] : []),
+    ...(hasReviews ? [{ id: 'sec-reviews', label: t('secReviews') }] : []),
   ];
 
   const reviewsHtml = hasReviews
     ? `
         <div class="reviews-summary-grid">
           <div class="review-stat-card">
-            <div class="review-stat-label">Оценка в Steam</div>
+            <div class="review-stat-label">${escapeHtml(t('steamRating'))}</div>
             <div class="review-stat-value">${escapeHtml(game.reviews.scoreDesc)}</div>
           </div>
           <div class="review-stat-card">
-            <div class="review-stat-label">Положительных</div>
-            <div class="review-stat-value review-stat-value--pos">${game.reviews.positivePercent}% (${new Intl.NumberFormat('ru-RU').format(game.reviews.totalPositive)})</div>
+            <div class="review-stat-label">${escapeHtml(t('positive'))}</div>
+            <div class="review-stat-value review-stat-value--pos">${game.reviews.positivePercent}% (${new Intl.NumberFormat(getLocaleCode()).format(game.reviews.totalPositive)})</div>
           </div>
           <div class="review-stat-card">
-            <div class="review-stat-label">Отрицательных</div>
-            <div class="review-stat-value review-stat-value--neg">${new Intl.NumberFormat('ru-RU').format(game.reviews.totalNegative)}</div>
+            <div class="review-stat-label">${escapeHtml(t('negative'))}</div>
+            <div class="review-stat-value review-stat-value--neg">${new Intl.NumberFormat(getLocaleCode()).format(game.reviews.totalNegative)}</div>
           </div>
           <div class="review-stat-card">
-            <div class="review-stat-label">Всего отзывов</div>
-            <div class="review-stat-value">${new Intl.NumberFormat('ru-RU').format(game.reviews.totalReviews)}</div>
+            <div class="review-stat-label">${escapeHtml(t('totalReviews'))}</div>
+            <div class="review-stat-value">${new Intl.NumberFormat(getLocaleCode()).format(game.reviews.totalReviews)}</div>
           </div>
         </div>
         <div class="review-bar-track">
@@ -1087,11 +1491,11 @@ async function renderGamePage(appid) {
             <div class="badges-row" style="margin-bottom: 0;">
               ${hasActiveDiscountTimer ? `<span class="discount-timer-badge" id="discountTimerBadge">${ICONS.clock}<span id="discountTimerText"></span></span>` : ''}
               ${metaHtml}
-              ${game.releaseDate?.date ? `<span class="stat-badge">Выход: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
+              ${game.releaseDate?.date ? `<span class="stat-badge">${escapeHtml(t('releaseDate'))}: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
             </div>
             <div class="spotlight-actions">
               <a class="btn btn-primary" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
-                <span>Открыть в Steam</span>
+                <span>${escapeHtml(t('openInSteam'))}</span>
                 ${ICONS.externalLink}
               </a>
             </div>
@@ -1108,8 +1512,8 @@ async function renderGamePage(appid) {
           ${
             game.developers?.length || game.publishers?.length
               ? `<div class="hero-meta-grid" style="margin-bottom: 0;">
-                  ${game.developers?.length ? `<div>Разработчик: <strong>${escapeHtml(game.developers.join(', '))}</strong></div>` : ''}
-                  ${game.publishers?.length ? `<div>Издатель: <strong>${escapeHtml(game.publishers.join(', '))}</strong></div>` : ''}
+                  ${game.developers?.length ? `<div>${escapeHtml(t('developer'))}: <strong>${escapeHtml(game.developers.join(', '))}</strong></div>` : ''}
+                  ${game.publishers?.length ? `<div>${escapeHtml(t('publisher'))}: <strong>${escapeHtml(game.publishers.join(', '))}</strong></div>` : ''}
                 </div>`
               : ''
           }
@@ -1122,15 +1526,15 @@ async function renderGamePage(appid) {
           <section class="game-section panel" id="sec-online">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">График онлайна</h2>
-                <p class="panel-subtitle" id="onlineSubtitle">Загрузка истории игроков...</p>
+                <h2 class="panel-title">${escapeHtml(t('onlineChartTitle'))}</h2>
+                <p class="panel-subtitle" id="onlineSubtitle">${escapeHtml(t('loadingHistory'))}</p>
               </div>
               <div class="tabs" id="onlineRangeTabs">
-                <button class="tab-btn" type="button" data-range="24h">Сегодня</button>
-                <button class="tab-btn active" type="button" data-range="7d">Неделя</button>
-                <button class="tab-btn" type="button" data-range="30d">Месяц</button>
-                <button class="tab-btn" type="button" data-range="1y">Год</button>
-                <button class="tab-btn" type="button" data-range="all">Всё время</button>
+                <button class="tab-btn" type="button" data-range="24h">${escapeHtml(t('range24h'))}</button>
+                <button class="tab-btn active" type="button" data-range="7d">${escapeHtml(t('range7d'))}</button>
+                <button class="tab-btn" type="button" data-range="30d">${escapeHtml(t('range30d'))}</button>
+                <button class="tab-btn" type="button" data-range="1y">${escapeHtml(t('range1y'))}</button>
+                <button class="tab-btn" type="button" data-range="all">${escapeHtml(t('rangeAll'))}</button>
               </div>
             </div>
             <div id="onlineChartArea">
@@ -1147,8 +1551,8 @@ async function renderGamePage(appid) {
           <section class="game-section panel" id="sec-media">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Медиа</h2>
-                <p class="panel-subtitle">${game.movies.length} видео · ${game.screenshots.length} скриншотов</p>
+                <h2 class="panel-title">${escapeHtml(t('secMedia'))}</h2>
+                <p class="panel-subtitle">${game.movies.length} ${escapeHtml(t('videosWord'))} · ${game.screenshots.length} ${escapeHtml(t('screenshotsWord'))}</p>
               </div>
             </div>
             <div class="media-stage" id="mediaStage"></div>
@@ -1156,7 +1560,7 @@ async function renderGamePage(appid) {
               ${mediaItems
                 .map(
                   (m, idx) => `
-                <button class="media-thumb ${idx === 0 ? 'active' : ''}" data-media-idx="${idx}" title="${escapeHtml(m.name || 'Скриншот')}">
+                <button class="media-thumb ${idx === 0 ? 'active' : ''}" data-media-idx="${idx}" title="${escapeHtml(m.name || '')}">
                   <img src="${escapeHtml(m.type === 'video' ? m.thumbnail : m.thumb)}" alt="" loading="lazy" />
                   ${m.type === 'video' ? `<span class="play-badge"><span>${ICONS.play}</span></span>` : ''}
                 </button>`
@@ -1174,22 +1578,22 @@ async function renderGamePage(appid) {
           <section class="game-section panel" id="sec-prices">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Цены по регионам</h2>
-                <p class="panel-subtitle" id="pricesSubtitle">Загрузка цен...</p>
+                <h2 class="panel-title">${escapeHtml(t('pricesTitle'))}</h2>
+                <p class="panel-subtitle" id="pricesSubtitle">${escapeHtml(t('loadingPrices'))}</p>
               </div>
               <div class="price-controls">
-                <label style="font-size: 0.84rem; color: var(--text-muted);">Валюта:</label>
+                <label style="font-size: 0.84rem; color: var(--text-muted);">${escapeHtml(t('currencyLabel'))}</label>
                 <select id="compareCurrencySelect" class="select-control">
                   <option value="USD" ${state.compareCurrency === 'USD' ? 'selected' : ''}>USD ($)</option>
-                  <option value="MDL" ${state.compareCurrency === 'MDL' ? 'selected' : ''}>MDL (Лей)</option>
+                  <option value="MDL" ${state.compareCurrency === 'MDL' ? 'selected' : ''}>MDL</option>
                   <option value="EUR" ${state.compareCurrency === 'EUR' ? 'selected' : ''}>EUR (€)</option>
                   <option value="RUB" ${state.compareCurrency === 'RUB' ? 'selected' : ''}>RUB (₽)</option>
                   <option value="UAH" ${state.compareCurrency === 'UAH' ? 'selected' : ''}>UAH (₴)</option>
                 </select>
                 <select id="priceSortSelect" class="select-control">
-                  <option value="cheapest" selected>Сначала дешевле</option>
-                  <option value="expensive">Сначала дороже</option>
-                  <option value="region">По региону</option>
+                  <option value="cheapest" selected>${escapeHtml(t('sortCheapest'))}</option>
+                  <option value="expensive">${escapeHtml(t('sortExpensive'))}</option>
+                  <option value="region">${escapeHtml(t('sortRegion'))}</option>
                 </select>
               </div>
             </div>
@@ -1206,12 +1610,12 @@ async function renderGamePage(appid) {
             ? `
           <section class="game-section panel" id="sec-dlc">
             <div class="panel-header">
-              <h2 class="panel-title">${dlcs.length && editions.length > 1 ? 'DLC и издания' : dlcs.length ? 'Дополнения (DLC)' : 'Издания'}</h2>
+              <h2 class="panel-title">${escapeHtml(dlcs.length && editions.length > 1 ? t('secDlcEditions') : dlcs.length ? t('secDlcOnly') : t('secEditions'))}</h2>
             </div>
             ${
               editions.length > 1
                 ? `
-              <div class="dlc-subsection-title">Издания и наборы</div>
+              <div class="dlc-subsection-title">${escapeHtml(t('editionsSubtitle'))}</div>
               <div class="editions-list">
                 ${editions
                   .map(
@@ -1235,7 +1639,7 @@ async function renderGamePage(appid) {
             ${
               dlcs.length
                 ? `
-              ${editions.length > 1 ? `<div class="dlc-subsection-title">Дополнения (${dlcs.length})</div>` : ''}
+              ${editions.length > 1 ? `<div class="dlc-subsection-title">${escapeHtml(t('dlcsSubtitle'))} (${dlcs.length})</div>` : ''}
               <div class="dlc-grid">${dlcs.map(renderGameCardHtml).join('')}</div>`
                 : ''
             }
@@ -1249,7 +1653,7 @@ async function renderGamePage(appid) {
             ? `
           <section class="game-section panel" id="sec-about">
             <div class="panel-header">
-              <h2 class="panel-title">Об игре</h2>
+              <h2 class="panel-title">${escapeHtml(t('secAbout'))}</h2>
             </div>
             <div class="steam-description">${sanitizeSteamHtml(game.detailedDescription)}</div>
           </section>`
@@ -1262,7 +1666,7 @@ async function renderGamePage(appid) {
             ? `
           <section class="game-section panel" id="sec-requirements">
             <div class="panel-header">
-              <h2 class="panel-title">Системные требования</h2>
+              <h2 class="panel-title">${escapeHtml(t('secRequirements'))}</h2>
             </div>
             <div class="req-grid">
               ${game.pcRequirements?.minimum ? `<div class="req-box">${sanitizeSteamHtml(game.pcRequirements.minimum)}</div>` : ''}
@@ -1278,15 +1682,15 @@ async function renderGamePage(appid) {
             ? `
           <section class="game-section panel" id="sec-languages">
             <div class="panel-header">
-              <h2 class="panel-title">Поддерживаемые языки</h2>
+              <h2 class="panel-title">${escapeHtml(t('secLanguagesFull'))}</h2>
             </div>
             <div class="table-wrap">
               <table class="prices-table">
                 <thead>
                   <tr>
-                    <th>Язык</th>
-                    <th>Интерфейс и субтитры</th>
-                    <th>Озвучка</th>
+                    <th>${escapeHtml(t('colLang'))}</th>
+                    <th>${escapeHtml(t('colUiSubs'))}</th>
+                    <th>${escapeHtml(t('colAudio'))}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1313,7 +1717,7 @@ async function renderGamePage(appid) {
             ? `
           <section class="game-section panel" id="sec-reviews">
             <div class="panel-header">
-              <h2 class="panel-title">Рейтинг пользователей</h2>
+              <h2 class="panel-title">${escapeHtml(t('secReviewsFull'))}</h2>
             </div>
             ${reviewsHtml}
           </section>`
@@ -1371,9 +1775,9 @@ function startDiscountCountdown(endUnixSec) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const timeStr =
       days > 0
-        ? `${days} дн. ${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`
+        ? `${days} ${t('daysShort')} ${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`
         : `${pad2(hours)}:${pad2(mins)}:${pad2(secs)}`;
-    textEl.textContent = `Скидка закончится через ${timeStr}`;
+    textEl.textContent = `${t('discountEndsIn')} ${timeStr}`;
   }
 
   tick();
@@ -1467,25 +1871,25 @@ async function loadOnlineChart(game) {
     const periodAvg = values.reduce((a, b) => a + b, 0) / values.length;
 
     if (subtitle) {
-      subtitle.textContent = `Точек на графике: ${pts.length} · ${fmtShortDate(pts[0][0])} — ${fmtShortDate(pts[pts.length - 1][0])}`;
+      subtitle.textContent = `${t('pointsOnChart')}: ${pts.length} · ${fmtShortDate(pts[0][0])} — ${fmtShortDate(pts[pts.length - 1][0])}`;
     }
 
     area.innerHTML = `
       <div class="chart-stats-grid">
         <div class="review-stat-card">
-          <div class="review-stat-label">Сейчас в игре</div>
+          <div class="review-stat-label">${escapeHtml(t('nowPlaying'))}</div>
           <div class="review-stat-value review-stat-value--pos">${fmtNum(historyData.current)}</div>
         </div>
         <div class="review-stat-card">
-          <div class="review-stat-label">Пик за период</div>
+          <div class="review-stat-label">${escapeHtml(t('periodPeak'))}</div>
           <div class="review-stat-value">${fmtNum(periodPeak)}</div>
         </div>
         <div class="review-stat-card">
-          <div class="review-stat-label">Средний онлайн</div>
+          <div class="review-stat-label">${escapeHtml(t('periodAvg'))}</div>
           <div class="review-stat-value">${fmtNum(periodAvg)}</div>
         </div>
         <div class="review-stat-card">
-          <div class="review-stat-label">Рекорд за всё время</div>
+          <div class="review-stat-label">${escapeHtml(t('allTimePeak'))}</div>
           <div class="review-stat-value">${fmtNum(historyData.peakAllTime)}</div>
           ${historyData.peakAllTimeDate ? `<div class="chart-stat-sub">${fmtShortDate(historyData.peakAllTimeDate)}</div>` : ''}
         </div>
@@ -1640,7 +2044,7 @@ async function loadOnlineChart(game) {
       hoverIdx = lo;
       const [ts, val] = pts[hoverIdx];
       tipDate.textContent = formatTooltipDate(ts);
-      tipVal.textContent = `${fmtNum(val)} игроков`;
+      tipVal.textContent = `${fmtNum(val)} ${t('playersWord')}`;
       tooltip.classList.remove('hidden');
 
       const tipW = tooltip.offsetWidth;
@@ -1719,7 +2123,7 @@ function setupMediaStage(mediaItems) {
         : `<video src="${escapeHtml(item.mp4 || item.webm || '')}" ${posterAttr} playsinline></video>`;
 
       stage.innerHTML = `
-        <video-player lang="ru">
+        <video-player lang="${state.lang}">
           <video-skin>
             ${mediaTag}
           </video-skin>
@@ -1755,7 +2159,7 @@ async function loadRegionalPrices(game) {
 
   let priceData;
   try {
-    const res = await fetch(`/api/game/${game.appid}/prices`);
+    const res = await fetch(`/api/game/${game.appid}/prices?${apiParams()}`);
     if (!res.ok) {
       removeSectionAndNav('sec-prices');
       return;
@@ -1782,39 +2186,42 @@ async function loadRegionalPrices(game) {
     const minUsd = validPrices.length ? Math.min(...validPrices.map((r) => r.priceUsd)) : null;
 
     const sorted = [...priceData.regions].sort((a, b) => {
-      if (sortMode === 'region') return a.name.localeCompare(b.name, 'ru');
+      const aName = getRegionDisplayName(a);
+      const bName = getRegionDisplayName(b);
+      if (sortMode === 'region') return aName.localeCompare(bName, getLocaleCode());
       const aOk = a.status === 'ok' && a.priceUsd != null;
       const bOk = b.status === 'ok' && b.priceUsd != null;
       if (aOk && !bOk) return -1;
       if (!aOk && bOk) return 1;
-      if (!aOk && !bOk) return a.name.localeCompare(b.name, 'ru');
+      if (!aOk && !bOk) return aName.localeCompare(bName, getLocaleCode());
       return sortMode === 'expensive' ? b.priceUsd - a.priceUsd : a.priceUsd - b.priceUsd;
     });
 
-    subtitle.textContent = `Регионов: ${priceData.regions.length} · Доступно: ${validPrices.length}`;
+    subtitle.textContent = `${t('regionsCount')}: ${priceData.regions.length} · ${t('availableCount')}: ${validPrices.length}`;
 
     container.innerHTML = `
       <div class="table-wrap">
         <table class="prices-table">
           <thead>
             <tr>
-              <th>Регион</th>
-              <th>Цена в Steam</th>
-              <th>Скидка</th>
-              <th>В ${escapeHtml(targetCur)}</th>
+              <th>${escapeHtml(t('colRegion'))}</th>
+              <th>${escapeHtml(t('colSteamPrice'))}</th>
+              <th>${escapeHtml(t('colDiscount'))}</th>
+              <th>${escapeHtml(t('colInCurrency'))} ${escapeHtml(targetCur)}</th>
             </tr>
           </thead>
           <tbody>
             ${sorted
               .map((r) => {
                 const flagCode = (r.code || r.cc).toLowerCase();
+                const regName = getRegionDisplayName(r);
                 const flagImg = `<img class="region-flag-icon" src="https://flagcdn.com/w40/${escapeHtml(flagCode)}.png" alt="${escapeHtml(r.code)}" loading="lazy" />`;
 
                 if (r.status !== 'ok' || !r.price) {
                   return `
                     <tr>
-                      <td><div class="region-cell">${flagImg} <span>${escapeHtml(r.name)}</span></div></td>
-                      <td colspan="3" style="color: var(--text-dim);">Недоступно в регионе</td>
+                      <td><div class="region-cell">${flagImg} <span>${escapeHtml(regName)}</span></div></td>
+                      <td colspan="3" style="color: var(--text-dim);">${escapeHtml(t('unavailableRegion'))}</td>
                     </tr>`;
                 }
 
@@ -1825,8 +2232,8 @@ async function loadRegionalPrices(game) {
                     <td>
                       <div class="region-cell">
                         ${flagImg}
-                        <span>${escapeHtml(r.name)}</span>
-                        ${isBest ? '<span class="best-tag">Минимум</span>' : ''}
+                        <span>${escapeHtml(regName)}</span>
+                        ${isBest ? `<span class="best-tag">${escapeHtml(t('minBadge'))}</span>` : ''}
                       </div>
                     </td>
                     <td>
@@ -1901,9 +2308,9 @@ async function renderWishlistPage(fresh = false) {
     appRoot.innerHTML = `
       <div class="container wishlist-header">
         <div class="wishlist-empty">
-          <h2 style="margin: 0 0 8px; color: var(--text);">Список желаемого Steam</h2>
-          <p style="margin: 0 0 20px;">Войди через Steam, чтобы синхронизировать свой список желаемого.</p>
-          <a class="btn btn-primary" href="/auth/steam">Войти через Steam</a>
+          <h2 style="margin: 0 0 8px; color: var(--text);">${escapeHtml(t('wishlistTitle'))}</h2>
+          <p style="margin: 0 0 20px;">${escapeHtml(t('wishlistSignInPrompt'))}</p>
+          <a class="btn btn-primary" href="/auth/steam">${escapeHtml(t('loginSteam'))}</a>
         </div>
       </div>`;
     return;
@@ -1913,7 +2320,7 @@ async function renderWishlistPage(fresh = false) {
     appRoot.innerHTML = `
       <div class="container wishlist-header">
         <div class="section-bar">
-          <h1 class="section-title">Желаемое</h1>
+          <h1 class="section-title">${escapeHtml(t('wishlistShort'))}</h1>
         </div>
         <div class="games-grid">
           ${Array.from({ length: 8 })
@@ -1925,21 +2332,21 @@ async function renderWishlistPage(fresh = false) {
 
   let data;
   try {
-    const res = await fetch(`/api/wishlist${fresh ? '?fresh=1' : ''}`);
+    const res = await fetch(`/api/wishlist?${apiParams(fresh ? { fresh: '1' } : {})}`);
     if (res.status === 401) {
       state.user = null;
       renderNavAuth();
       return renderWishlistPage(false);
     }
-    if (!res.ok) throw new Error('Не удалось загрузить список желаемого');
+    if (!res.ok) throw new Error(t('loadError'));
     data = await res.json();
   } catch (err) {
     appRoot.innerHTML = `
       <div class="container wishlist-header">
         <div class="error-box">
-          <h2>Ошибка загрузки желаемого</h2>
+          <h2>${escapeHtml(t('loadError'))}</h2>
           <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
-          <button class="btn btn-primary" id="retryWishlistBtn" type="button">Повторить</button>
+          <button class="btn btn-primary" id="retryWishlistBtn" type="button">${escapeHtml(t('retry'))}</button>
         </div>
       </div>`;
     document.getElementById('retryWishlistBtn')?.addEventListener('click', () => renderWishlistPage(true));
@@ -1975,22 +2382,22 @@ async function renderWishlistPage(fresh = false) {
     appRoot.innerHTML = `
       <div class="container wishlist-header">
         <div class="section-bar">
-          <h1 class="section-title">Желаемое (${items.length})</h1>
+          <h1 class="section-title">${escapeHtml(t('wishlistShort'))} (${items.length})</h1>
           <div class="price-controls">
             <select id="wishlistSortSelect" class="select-control">
-              <option value="date" ${state.wishlistSort === 'date' ? 'selected' : ''}>Новые в списке</option>
-              <option value="discount" ${state.wishlistSort === 'discount' ? 'selected' : ''}>Сначала со скидкой</option>
-              <option value="price" ${state.wishlistSort === 'price' ? 'selected' : ''}>Сначала дешевле</option>
+              <option value="date" ${state.wishlistSort === 'date' ? 'selected' : ''}>${escapeHtml(t('wishlistSortDate'))}</option>
+              <option value="discount" ${state.wishlistSort === 'discount' ? 'selected' : ''}>${escapeHtml(t('wishlistSortDiscount'))}</option>
+              <option value="price" ${state.wishlistSort === 'price' ? 'selected' : ''}>${escapeHtml(t('wishlistSortPrice'))}</option>
             </select>
-            <button class="btn btn-ghost" id="refreshWishlistBtn" type="button">Обновить</button>
+            <button class="btn btn-ghost" id="refreshWishlistBtn" type="button">${escapeHtml(t('refresh'))}</button>
           </div>
         </div>
         ${
           sorted.length
             ? `<div class="games-grid">${sorted.map(renderGameCardHtml).join('')}</div>`
             : `<div class="wishlist-empty">
-                <p style="margin: 0 0 8px; color: var(--text); font-weight: 600;">Список желаемого пуст или скрыт настройками приватности</p>
-                <p style="margin: 0; font-size: 0.88rem;">Проверь в настройках профиля Steam, что пункт «Сведения об играх» установлен как «Открытый».</p>
+                <p style="margin: 0 0 8px; color: var(--text); font-weight: 600;">${escapeHtml(t('wishlistEmptyTitle'))}</p>
+                <p style="margin: 0; font-size: 0.88rem;">${escapeHtml(t('wishlistEmptyDesc'))}</p>
               </div>`
         }
       </div>
@@ -2009,4 +2416,7 @@ async function renderWishlistPage(fresh = false) {
   paint();
 }
 
+applyStaticTranslations();
+renderLocalePicker();
+loadRegionsList();
 loadCurrentUser().then(() => renderRoute());

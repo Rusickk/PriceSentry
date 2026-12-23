@@ -1,7 +1,71 @@
 import crypto from 'node:crypto';
 
-const STORE_CC = 'md';
+const DEFAULT_CC = 'md';
 const COOKIE_NAME = 'pricesentry_sid';
+
+const ALL_REGIONS = [
+  { cc: 'md', code: 'MD', nameRu: 'Молдова', nameEn: 'Moldova', currency: 'USD' },
+  { cc: 'ua', code: 'UA', nameRu: 'Украина', nameEn: 'Ukraine', currency: 'UAH' },
+  { cc: 'ru', code: 'RU', nameRu: 'Россия', nameEn: 'Russia', currency: 'RUB' },
+  { cc: 'kz', code: 'KZ', nameRu: 'Казахстан', nameEn: 'Kazakhstan', currency: 'KZT' },
+  { cc: 'us', code: 'US', nameRu: 'США', nameEn: 'United States', currency: 'USD' },
+  { cc: 'de', code: 'EU', nameRu: 'Евросоюз', nameEn: 'European Union', currency: 'EUR' },
+  { cc: 'gb', code: 'GB', nameRu: 'Великобритания', nameEn: 'United Kingdom', currency: 'GBP' },
+  { cc: 'pl', code: 'PL', nameRu: 'Польша', nameEn: 'Poland', currency: 'PLN' },
+  { cc: 'tr', code: 'TR', nameRu: 'Турция (MENA)', nameEn: 'Turkey (MENA)', currency: 'USD' },
+  { cc: 'ar', code: 'AR', nameRu: 'Аргентина (LATAM)', nameEn: 'Argentina (LATAM)', currency: 'USD' },
+  { cc: 'br', code: 'BR', nameRu: 'Бразилия', nameEn: 'Brazil', currency: 'BRL' },
+  { cc: 'cn', code: 'CN', nameRu: 'Китай', nameEn: 'China', currency: 'CNY' },
+  { cc: 'jp', code: 'JP', nameRu: 'Япония', nameEn: 'Japan', currency: 'JPY' },
+  { cc: 'in', code: 'IN', nameRu: 'Индия', nameEn: 'India', currency: 'INR' },
+  { cc: 'ca', code: 'CA', nameRu: 'Канада', nameEn: 'Canada', currency: 'CAD' },
+  { cc: 'au', code: 'AU', nameRu: 'Австралия', nameEn: 'Australia', currency: 'AUD' },
+  { cc: 'nz', code: 'NZ', nameRu: 'Новая Зеландия', nameEn: 'New Zealand', currency: 'NZD' },
+  { cc: 'ch', code: 'CH', nameRu: 'Швейцария', nameEn: 'Switzerland', currency: 'CHF' },
+  { cc: 'no', code: 'NO', nameRu: 'Норвегия', nameEn: 'Norway', currency: 'NOK' },
+  { cc: 'kr', code: 'KR', nameRu: 'Южная Корея', nameEn: 'South Korea', currency: 'KRW' },
+  { cc: 'tw', code: 'TW', nameRu: 'Тайвань', nameEn: 'Taiwan', currency: 'TWD' },
+  { cc: 'hk', code: 'HK', nameRu: 'Гонконг', nameEn: 'Hong Kong', currency: 'HKD' },
+  { cc: 'sg', code: 'SG', nameRu: 'Сингапур', nameEn: 'Singapore', currency: 'SGD' },
+  { cc: 'my', code: 'MY', nameRu: 'Малайзия', nameEn: 'Malaysia', currency: 'MYR' },
+  { cc: 'th', code: 'TH', nameRu: 'Таиланд', nameEn: 'Thailand', currency: 'THB' },
+  { cc: 'vn', code: 'VN', nameRu: 'Вьетнам', nameEn: 'Vietnam', currency: 'VND' },
+  { cc: 'id', code: 'ID', nameRu: 'Индонезия', nameEn: 'Indonesia', currency: 'IDR' },
+  { cc: 'ph', code: 'PH', nameRu: 'Филиппины', nameEn: 'Philippines', currency: 'PHP' },
+  { cc: 'mx', code: 'MX', nameRu: 'Мексика', nameEn: 'Mexico', currency: 'MXN' },
+  { cc: 'cl', code: 'CL', nameRu: 'Чили', nameEn: 'Chile', currency: 'CLP' },
+  { cc: 'co', code: 'CO', nameRu: 'Колумбия', nameEn: 'Colombia', currency: 'COP' },
+  { cc: 'pe', code: 'PE', nameRu: 'Перу', nameEn: 'Peru', currency: 'PEN' },
+  { cc: 'uy', code: 'UY', nameRu: 'Уругвай', nameEn: 'Uruguay', currency: 'UYU' },
+  { cc: 'za', code: 'ZA', nameRu: 'ЮАР', nameEn: 'South Africa', currency: 'ZAR' },
+  { cc: 'sa', code: 'SA', nameRu: 'Саудовская Аравия', nameEn: 'Saudi Arabia', currency: 'SAR' },
+  { cc: 'ae', code: 'AE', nameRu: 'ОАЭ', nameEn: 'UAE', currency: 'AED' },
+  { cc: 'il', code: 'IL', nameRu: 'Израиль', nameEn: 'Israel', currency: 'ILS' },
+  { cc: 'kw', code: 'KW', nameRu: 'Кувейт', nameEn: 'Kuwait', currency: 'KWD' },
+  { cc: 'qa', code: 'QA', nameRu: 'Катар', nameEn: 'Qatar', currency: 'QAR' },
+];
+
+const REGION_MAP = new Map(ALL_REGIONS.map((r) => [r.cc, r]));
+const TABLE_REGIONS = ALL_REGIONS.slice(0, 14);
+
+function normalizeCc(cc) {
+  const clean = String(cc || '').trim().toLowerCase();
+  if (REGION_MAP.has(clean)) return clean;
+  if (/^[a-z]{2}$/.test(clean)) return clean;
+  return DEFAULT_CC;
+}
+
+function normalizeLang(lang) {
+  return String(lang || '').toLowerCase() === 'en' ? 'en' : 'ru';
+}
+
+function steamLangName(lang) {
+  return lang === 'en' ? 'english' : 'russian';
+}
+
+function regionCurrency(cc) {
+  return REGION_MAP.get(cc)?.currency || 'USD';
+}
 const FALLBACK_SECRET = crypto
   .createHash('sha256')
   .update(`pricesentry-${process.env.VERCEL_PROJECT_ID || process.env.VERCEL_PROJECT_PRODUCTION_URL || 'local-dev'}`)
@@ -35,23 +99,6 @@ function setCached(key, value, ttlMs) {
   }
 }
 
-const REGIONS = [
-  { cc: 'md', code: 'MD', name: 'Молдова', currency: 'USD' },
-  { cc: 'ua', code: 'UA', name: 'Украина', currency: 'UAH' },
-  { cc: 'ru', code: 'RU', name: 'Россия', currency: 'RUB' },
-  { cc: 'kz', code: 'KZ', name: 'Казахстан', currency: 'KZT' },
-  { cc: 'us', code: 'US', name: 'США', currency: 'USD' },
-  { cc: 'de', code: 'EU', name: 'Евросоюз', currency: 'EUR' },
-  { cc: 'gb', code: 'GB', name: 'Великобритания', currency: 'GBP' },
-  { cc: 'pl', code: 'PL', name: 'Польша', currency: 'PLN' },
-  { cc: 'tr', code: 'TR', name: 'Турция (MENA)', currency: 'USD' },
-  { cc: 'ar', code: 'AR', name: 'Аргентина (LATAM)', currency: 'USD' },
-  { cc: 'br', code: 'BR', name: 'Бразилия', currency: 'BRL' },
-  { cc: 'cn', code: 'CN', name: 'Китай', currency: 'CNY' },
-  { cc: 'jp', code: 'JP', name: 'Япония', currency: 'JPY' },
-  { cc: 'in', code: 'IN', name: 'Индия', currency: 'INR' },
-];
-
 const FALLBACK_RATES_USD = {
   USD: 1,
   MDL: 18.2,
@@ -65,6 +112,31 @@ const FALLBACK_RATES_USD = {
   CNY: 7.25,
   JPY: 154,
   INR: 84.5,
+  CAD: 1.4,
+  AUD: 1.54,
+  NZD: 1.68,
+  CHF: 0.88,
+  NOK: 11.0,
+  KRW: 1400,
+  TWD: 32.5,
+  HKD: 7.78,
+  SGD: 1.34,
+  MYR: 4.45,
+  THB: 34.5,
+  VND: 25400,
+  IDR: 15900,
+  PHP: 58.5,
+  MXN: 20.2,
+  CLP: 970,
+  COP: 4350,
+  PEN: 3.75,
+  UYU: 43,
+  ZAR: 18.1,
+  SAR: 3.75,
+  AED: 3.67,
+  ILS: 3.65,
+  KWD: 0.31,
+  QAR: 3.64,
 };
 
 const HARDWARE_REGEX = /\b(steam deck|steam machine|steam controller|steam frame|valve index|docking station)\b/i;
@@ -175,11 +247,11 @@ function buildSteamAssets(appid, browseAssets = null, logoInfo = null) {
   };
 }
 
-async function fetchBrowseItems(appids = [], extraDataRequest = {}, cc = STORE_CC) {
+async function fetchBrowseItems(appids = [], extraDataRequest = {}, cc = DEFAULT_CC, lang = 'ru') {
   if (!appids.length) return new Map();
   const payload = JSON.stringify({
     ids: appids.map((id) => ({ appid: Number(id) })),
-    context: { language: 'russian', country_code: cc.toUpperCase() },
+    context: { language: steamLangName(lang), country_code: normalizeCc(cc).toUpperCase() },
     data_request: { include_assets: true, ...extraDataRequest },
   });
   const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(payload)}`;
@@ -235,13 +307,15 @@ async function urlExists(url, timeoutMs = 4000) {
   }
 }
 
-async function handleHome() {
-  const cacheKey = `home_${STORE_CC}`;
+async function handleHome(cc = DEFAULT_CC, lang = 'ru') {
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
+  const cacheKey = `home_${safeCc}_${safeLang}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
   const categories = await fetchJson(
-    `https://store.steampowered.com/api/featuredcategories?cc=${STORE_CC}&l=russian`
+    `https://store.steampowered.com/api/featuredcategories?cc=${safeCc}&l=${steamLangName(safeLang)}`
   );
 
   const topSellers = normalizeFeaturedList(categories?.top_sellers?.items);
@@ -259,7 +333,7 @@ async function handleHome() {
 
   const candidates = popular.slice(0, 12);
   const [browseMap, logoInfos] = await Promise.all([
-    fetchBrowseItems(candidates.map((g) => g.appid)),
+    fetchBrowseItems(candidates.map((g) => g.appid), {}, safeCc, safeLang),
     Promise.all(candidates.map((g) => fetchSteamLogoInfo(g.appid))),
   ]);
   candidates.forEach((g, idx) => {
@@ -280,7 +354,8 @@ async function handleHome() {
   const spotlight = assetChecks.filter(Boolean).slice(0, 6);
 
   const result = {
-    cc: STORE_CC,
+    cc: safeCc,
+    lang: safeLang,
     spotlight: spotlight.length ? spotlight : popular.slice(0, 5),
     popular,
     topSellers,
@@ -428,10 +503,12 @@ function formatShortReleaseDate(bi, fallbackText = '') {
   return fb;
 }
 
-async function handleTopOnlineCatalog(start = 0, count = 50) {
+async function handleTopOnlineCatalog(start = 0, count = 50, cc = DEFAULT_CC, lang = 'ru') {
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
   const safeStart = Math.max(0, Math.floor(Number(start) || 0));
   const safeCount = Math.min(50, Math.max(1, Math.floor(Number(count) || 50)));
-  const cacheKey = `catalog_${STORE_CC}_topOnline_${safeStart}_${safeCount}`;
+  const cacheKey = `catalog_${safeCc}_${safeLang}_topOnline_${safeStart}_${safeCount}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
@@ -443,8 +520,11 @@ async function handleTopOnlineCatalog(start = 0, count = 50) {
   const slice = allRanks.slice(safeStart, safeStart + safeCount);
   const browseMap = await fetchBrowseItems(
     slice.map((r) => r.appid),
-    { include_release: true }
+    { include_release: true },
+    safeCc,
+    safeLang
   );
+  const cur = regionCurrency(safeCc);
 
   const items = slice.map((r) => {
     const appid = Number(r.appid);
@@ -479,7 +559,7 @@ async function handleTopOnlineCatalog(start = 0, count = 50) {
       discountPercent,
       originalPrice,
       finalPrice,
-      currency: 'USD',
+      currency: cur,
       headerImage: assets.header,
       assets,
     };
@@ -500,25 +580,28 @@ async function handleTopOnlineCatalog(start = 0, count = 50) {
   return result;
 }
 
-async function handleCatalog(tab = 'popular', start = 0, count = 50) {
+async function handleCatalog(tab = 'popular', start = 0, count = 50, cc = DEFAULT_CC, lang = 'ru') {
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
   if (tab === 'topOnline') {
-    return handleTopOnlineCatalog(start, count);
+    return handleTopOnlineCatalog(start, count, safeCc, safeLang);
   }
   const safeTab = CATALOG_TABS[tab] ? tab : 'popular';
   const safeStart = Math.max(0, Number.isFinite(Number(start)) ? Math.floor(Number(start)) : 0);
   const safeCount = Math.min(50, Math.max(1, Number.isFinite(Number(count)) ? Math.floor(Number(count)) : 50));
 
-  const cacheKey = `catalog_${STORE_CC}_${safeTab}_${safeStart}_${safeCount}`;
+  const cacheKey = `catalog_${safeCc}_${safeLang}_${safeTab}_${safeStart}_${safeCount}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  const url = `https://store.steampowered.com/search/results/?query&start=${safeStart}&count=${safeCount}&${CATALOG_TABS[safeTab]}&cc=${STORE_CC}&l=russian&infinite=1`;
+  const url = `https://store.steampowered.com/search/results/?query&start=${safeStart}&count=${safeCount}&${CATALOG_TABS[safeTab]}&cc=${safeCc}&l=${steamLangName(safeLang)}&infinite=1`;
   const data = await fetchJson(url);
 
   const items = parseSteamSearchHtml(data?.results_html || '');
-  // Enrich all 50 items with real hashed CDN asset URLs & accurate prices via IStoreBrowseService
-  const browseMap = await fetchBrowseItems(items.map((i) => i.appid), { include_release: true });
+  const cur = regionCurrency(safeCc);
+  const browseMap = await fetchBrowseItems(items.map((i) => i.appid), { include_release: true }, safeCc, safeLang);
   for (const item of items) {
+    item.currency = cur;
     const bi = browseMap.get(item.appid);
     if (!bi) continue;
     item.isDlc = bi.type === 4;
@@ -564,14 +647,16 @@ async function handleCatalog(tab = 'popular', start = 0, count = 50) {
   return result;
 }
 
-async function handleSearch(query) {
+async function handleSearch(query, cc = DEFAULT_CC, lang = 'ru') {
   const trimmed = (query || '').trim();
   if (!trimmed) return { items: [] };
-  const cacheKey = `search_${STORE_CC}_${trimmed.toLowerCase()}`;
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
+  const cacheKey = `search_${safeCc}_${safeLang}_${trimmed.toLowerCase()}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
-  const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(trimmed)}&l=russian&cc=${STORE_CC}`;
+  const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(trimmed)}&l=${steamLangName(safeLang)}&cc=${safeCc}`;
   const data = await fetchJson(url);
 
   const items = (data?.items || []).map((item) => ({
@@ -652,8 +737,9 @@ function extractDiscountEndDate(browseItem) {
   return endTs ? Number(endTs) : null;
 }
 
-function extractEditions(browseItem) {
+function extractEditions(browseItem, cc = DEFAULT_CC) {
   const opts = browseItem?.purchase_options || [];
+  const cur = regionCurrency(cc);
   const seen = new Set();
   const out = [];
   for (const po of opts) {
@@ -662,22 +748,24 @@ function extractEditions(browseItem) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
-      name: po.purchase_option_name || 'Издание',
+      name: po.purchase_option_name || 'Edition',
       isBundle: Boolean(po.bundleid),
       bundleId: po.bundleid || null,
       finalPrice: Number(po.final_price_in_cents),
       originalPrice: po.original_price_in_cents != null ? Number(po.original_price_in_cents) : null,
       discountPercent: Number(po.discount_pct || 0),
-      currency: 'USD',
+      currency: cur,
     });
   }
   return out;
 }
 
-async function fetchDlcCards(dlcIds = []) {
+async function fetchDlcCards(dlcIds = [], cc = DEFAULT_CC, lang = 'ru') {
   const uniqueIds = [...new Set(dlcIds.map(Number).filter(Boolean))].slice(0, 24);
   if (!uniqueIds.length) return [];
-  const map = await fetchBrowseItems(uniqueIds, { include_release: true });
+  const safeCc = normalizeCc(cc);
+  const cur = regionCurrency(safeCc);
+  const map = await fetchBrowseItems(uniqueIds, { include_release: true }, safeCc, lang);
   const list = [];
   for (const id of uniqueIds) {
     const bi = map.get(id);
@@ -707,7 +795,7 @@ async function fetchDlcCards(dlcIds = []) {
       discountPercent,
       originalPrice,
       finalPrice,
-      currency: 'USD',
+      currency: cur,
       headerImage: assets.header,
       assets,
     });
@@ -715,13 +803,16 @@ async function fetchDlcCards(dlcIds = []) {
   return list;
 }
 
-async function handleGameDetails(appid) {
-  const cacheKey = `game_${appid}_${STORE_CC}`;
+async function handleGameDetails(appid, cc = DEFAULT_CC, lang = 'ru') {
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
+  const steamLang = steamLangName(safeLang);
+  const cacheKey = `game_${appid}_${safeCc}_${safeLang}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
   const [detailsRes, playersRes, reviewsRes, browseMap, logoRes] = await Promise.allSettled([
-    fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`, 8000, 1),
+    fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${safeCc}&l=${steamLang}`, 8000, 1),
     fetchJson(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`),
     fetchJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`),
     fetchBrowseItems([appid], {
@@ -732,19 +823,19 @@ async function handleGameDetails(appid) {
       include_reviews: true,
       include_platforms: true,
       include_all_purchase_options: true,
-    }),
+    }, safeCc, safeLang),
     fetchSteamLogoInfo(appid),
   ]);
 
   const browseItem = browseMap.status === 'fulfilled' ? browseMap.value.get(Number(appid)) : null;
   const resolvedLogoInfo = logoRes.status === 'fulfilled' ? logoRes.value : null;
   const discountEndDate = extractDiscountEndDate(browseItem);
-  const editions = extractEditions(browseItem);
+  const editions = extractEditions(browseItem, safeCc);
 
   if (detailsRes.status === 'fulfilled') {
     const entry = detailsRes.value?.[String(appid)];
     if (entry && entry.success && entry.data) {
-      const dlcs = Array.isArray(entry.data.dlc) ? await fetchDlcCards(entry.data.dlc) : [];
+      const dlcs = Array.isArray(entry.data.dlc) ? await fetchDlcCards(entry.data.dlc, safeCc, safeLang) : [];
       return buildGamePayload(
         appid,
         entry.data,
@@ -757,10 +848,10 @@ async function handleGameDetails(appid) {
       );
     }
     try {
-      const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 7000, 0);
+      const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=${steamLang}`, 7000, 0);
       const fbEntry = fallbackData?.[String(appid)];
       if (fbEntry && fbEntry.success && fbEntry.data) {
-        const dlcs = Array.isArray(fbEntry.data.dlc) ? await fetchDlcCards(fbEntry.data.dlc) : [];
+        const dlcs = Array.isArray(fbEntry.data.dlc) ? await fetchDlcCards(fbEntry.data.dlc, safeCc, safeLang) : [];
         return buildGamePayload(
           appid,
           fbEntry.data,
@@ -992,14 +1083,20 @@ async function handlePlayersHistory(appid) {
   return result;
 }
 
-async function handleRegionalPrices(appid) {
-  const cacheKey = `prices_${appid}`;
+async function handleRegionalPrices(appid, selectedCc = DEFAULT_CC) {
+  const safeCc = normalizeCc(selectedCc);
+  const cacheKey = `prices_${appid}_${safeCc}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
+  const targetRegions = [...TABLE_REGIONS];
+  if (!targetRegions.some((r) => r.cc === safeCc) && REGION_MAP.has(safeCc)) {
+    targetRegions.unshift(REGION_MAP.get(safeCc));
+  }
+
   const [ratesInfo, ...regionResults] = await Promise.all([
     getExchangeRates(),
-    ...REGIONS.map(async (region) => {
+    ...targetRegions.map(async (region) => {
       try {
         const payload = JSON.stringify({
           ids: [{ appid: Number(appid) }],
@@ -1170,12 +1267,16 @@ async function fetchSteamProfile(steamid) {
       extractXmlTag(xml, 'steamID') ||
       '';
 
+    const rawCountry = (player?.loccountrycode || '').toLowerCase();
+    const countryCode = rawCountry && REGION_MAP.has(rawCountry) ? rawCountry : null;
+
     const profile = {
       steamid,
       name: resolvedName || `Steam ${steamid.slice(-4)}`,
       avatar: animAvatar || staticAvatar,
       avatarFrame,
       wishlistCount,
+      countryCode,
       profileUrl: `https://steamcommunity.com/profiles/${steamid}/`,
     };
 
@@ -1196,8 +1297,10 @@ async function fetchSteamProfile(steamid) {
   }
 }
 
-async function handleWishlist(steamid, fresh = false) {
-  const cacheKey = `wishlist_${steamid}`;
+async function handleWishlist(steamid, fresh = false, cc = DEFAULT_CC, lang = 'ru') {
+  const safeCc = normalizeCc(cc);
+  const safeLang = normalizeLang(lang);
+  const cacheKey = `wishlist_${steamid}_${safeCc}_${safeLang}`;
   if (!fresh) {
     const cached = getCached(cacheKey);
     if (cached) return cached;
@@ -1215,12 +1318,12 @@ async function handleWishlist(steamid, fresh = false) {
     return emptyRes;
   }
 
-  // Batch fetch store assets & Moldova prices in chunks of 50
+  const cur = regionCurrency(safeCc);
   const browseMap = new Map();
   const appids = rawItems.map((i) => Number(i.appid)).filter(Boolean);
   for (let i = 0; i < appids.length; i += 50) {
     const chunk = appids.slice(i, i + 50);
-    const chunkMap = await fetchBrowseItems(chunk, { include_release: true });
+    const chunkMap = await fetchBrowseItems(chunk, { include_release: true }, safeCc, safeLang);
     for (const [k, v] of chunkMap.entries()) {
       browseMap.set(k, v);
     }
@@ -1260,7 +1363,7 @@ async function handleWishlist(steamid, fresh = false) {
         discountPercent,
         originalPrice,
         finalPrice,
-        currency: 'USD',
+        currency: cur,
         headerImage: assets.header,
         assets,
       };
@@ -1384,18 +1487,25 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { authenticated: true, ...profile }, 'no-store');
     }
 
+    const ccParam = searchParams.get('cc') || DEFAULT_CC;
+    const langParam = searchParams.get('lang') || 'ru';
+
+    if (pathname === '/api/regions') {
+      return sendJson(res, 200, { regions: ALL_REGIONS }, 'public, max-age=86400, s-maxage=86400');
+    }
+
     if (pathname === '/api/wishlist') {
       const steamid = verifySteamIdCookie(req.headers.cookie || '');
       if (!steamid) {
         return sendJson(res, 401, { error: 'Требуется вход через Steam' }, 'no-store');
       }
       const fresh = searchParams.get('fresh') === '1';
-      const data = await handleWishlist(steamid, fresh);
+      const data = await handleWishlist(steamid, fresh, ccParam, langParam);
       return sendJson(res, 200, data, 'no-store');
     }
 
     if (pathname === '/api/home') {
-      const data = await handleHome();
+      const data = await handleHome(ccParam, langParam);
       return sendJson(res, 200, data, 'public, max-age=120, s-maxage=600, stale-while-revalidate=1200');
     }
 
@@ -1403,14 +1513,16 @@ export default async function handler(req, res) {
       const data = await handleCatalog(
         searchParams.get('tab') || 'popular',
         searchParams.get('start') || 0,
-        searchParams.get('count') || 50
+        searchParams.get('count') || 50,
+        ccParam,
+        langParam
       );
       return sendJson(res, 200, data, 'public, max-age=120, s-maxage=600, stale-while-revalidate=1200');
     }
 
     if (pathname === '/api/search') {
       const q = searchParams.get('q') || '';
-      const data = await handleSearch(q);
+      const data = await handleSearch(q, ccParam, langParam);
       return sendJson(res, 200, data, 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     }
 
@@ -1464,13 +1576,13 @@ export default async function handler(req, res) {
 
     const pricesMatch = pathname.match(/^\/api\/game\/(\d+)\/prices$/);
     if (pricesMatch) {
-      const data = await handleRegionalPrices(pricesMatch[1]);
+      const data = await handleRegionalPrices(pricesMatch[1], ccParam);
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
     }
 
     const gameMatch = pathname.match(/^\/api\/game\/(\d+)$/);
     if (gameMatch) {
-      const data = await handleGameDetails(gameMatch[1]);
+      const data = await handleGameDetails(gameMatch[1], ccParam, langParam);
       if (!data) return sendJson(res, 404, { error: 'Игра не найдена в Steam' }, 'no-store');
       return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1200, stale-while-revalidate=2400');
     }
