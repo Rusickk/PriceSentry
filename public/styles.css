@@ -1203,6 +1203,8 @@ button, select, input {
   height: 100%;
   object-fit: cover;
   object-position: center;
+  transform: scale(1.08);
+  will-change: transform;
 }
 
 .game-hero-logo-wrap {
@@ -1211,6 +1213,7 @@ button, select, input {
   z-index: 2;
   display: flex;
   pointer-events: none;
+  will-change: transform;
 }
 
 .hero-title {
