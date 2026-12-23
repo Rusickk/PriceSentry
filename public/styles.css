@@ -741,45 +741,95 @@ button, select, input {
   transform: scale(1.03);
 }
 
-/* Steam-style purple DLC diagonal ribbon in top-left corner */
+/* Steam-style diagonal corner ribbons (DLC & Coming Soon) */
 .dlc-ribbon {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 3;
-  width: 72px;
-  height: 72px;
+  width: 96px;
+  height: 96px;
   overflow: hidden;
   pointer-events: none;
 }
 
 .dlc-ribbon-band {
   position: absolute;
-  top: 13px;
-  left: -26px;
-  width: 96px;
-  height: 22px;
+  top: 19px;
+  left: -30px;
+  width: 126px;
+  height: 24px;
   background: #a155b9;
-  color: #ffffff;
-  font-size: 0.72rem;
+  color: #e2a2f2;
+  font-size: 0.68rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   transform: rotate(-45deg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dlc-ribbon-circle {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #e2a2f2;
+  color: #7c3596;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
+}
+
+.dlc-ribbon-circle svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Coming Soon variant (steel blue) */
+.dlc-ribbon--soon .dlc-ribbon-band {
+  background: #2b5d8f;
+  color: #cfe7ff;
+  font-size: 0.62rem;
+  letter-spacing: 0.03em;
+}
+
+.dlc-ribbon--soon .dlc-ribbon-circle {
+  background: #cfe7ff;
+  color: #1c446b;
 }
 
 .game-hero .dlc-ribbon {
-  width: 96px;
-  height: 96px;
+  width: 118px;
+  height: 118px;
 }
 
 .game-hero .dlc-ribbon-band {
-  top: 18px;
-  left: -32px;
-  width: 128px;
-  height: 28px;
-  font-size: 0.85rem;
+  top: 24px;
+  left: -34px;
+  width: 154px;
+  height: 30px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
+.game-hero .dlc-ribbon--soon .dlc-ribbon-band {
+  font-size: 0.7rem;
+}
+
+.game-hero .dlc-ribbon-circle {
+  width: 19px;
+  height: 19px;
+}
+
+.game-hero .dlc-ribbon-circle svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* Steam-style price block pinned to bottom-right of card */

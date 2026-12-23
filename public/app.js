@@ -38,6 +38,7 @@ const ICONS = {
   star: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
   home: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   user: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
+  clock: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
 
 const CURRENCY_SYMBOLS = {
@@ -846,12 +847,29 @@ window.__handleCardFallback = function (img, fallbackSrc) {
   }
 };
 
-function renderDlcRibbon(isDlc) {
-  if (!isDlc) return '';
-  return `
-    <span class="dlc-ribbon" title="Дополнительный контент (DLC)">
-      <span class="dlc-ribbon-band">DLC</span>
-    </span>`;
+function renderCornerRibbon({ isDlc, isComingSoon, releaseDateText }) {
+  if (isDlc) {
+    return `
+      <span class="dlc-ribbon" title="Дополнительный контент (DLC)">
+        <span class="dlc-ribbon-band">
+          <span class="dlc-ribbon-circle">${ICONS.arrowDown}</span>
+          <span>DLC</span>
+        </span>
+      </span>`;
+  }
+  if (isComingSoon) {
+    const raw = (releaseDateText || '').trim();
+    const isGenericSoon = !raw || /^(скоро|coming soon|to be announced|tba|будет объявлено)/i.test(raw);
+    const label = isGenericSoon ? 'СКОРО' : raw;
+    return `
+      <span class="dlc-ribbon dlc-ribbon--soon" title="Скоро выйдет: ${escapeHtml(label)}">
+        <span class="dlc-ribbon-band">
+          ${isGenericSoon ? `<span class="dlc-ribbon-circle">${ICONS.clock}</span>` : ''}
+          <span>${escapeHtml(label)}</span>
+        </span>
+      </span>`;
+  }
+  return '';
 }
 
 function renderGameCardHtml(game) {
@@ -872,7 +890,11 @@ function renderGameCardHtml(game) {
           loading="lazy"
           onerror="window.__handleCardFallback(this, '${escapeHtml(game.headerImage)}')"
         />
-        ${renderDlcRibbon(game.isDlc)}
+        ${renderCornerRibbon({
+          isDlc: game.isDlc,
+          isComingSoon: game.isComingSoon,
+          releaseDateText: game.releaseDateText,
+        })}
         ${priceTagHtml}
       </div>
     </a>
@@ -1002,7 +1024,11 @@ async function renderGamePage(appid) {
           />
           <h1 class="hero-title hidden">${escapeHtml(game.name)}</h1>
         </div>
-        ${renderDlcRibbon(game.isDlc || game.type === 'dlc')}
+        ${renderCornerRibbon({
+          isDlc: game.isDlc || game.type === 'dlc',
+          isComingSoon: Boolean(game.releaseDate?.coming_soon),
+          releaseDateText: game.releaseDate?.date || '',
+        })}
         ${heroPriceTag}
       </section>
     </div>

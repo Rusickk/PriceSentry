@@ -367,6 +367,22 @@ function parseSteamSearchHtml(html = '') {
   return items;
 }
 
+function formatShortReleaseDate(bi, fallbackText = '') {
+  if (bi?.release?.custom_release_date_message) {
+    return bi.release.custom_release_date_message.trim();
+  }
+  if (bi?.release?.steam_release_date) {
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+      .format(new Date(bi.release.steam_release_date * 1000))
+      .replace(/\s*г\.?$/i, '');
+  }
+  return (fallbackText || '').replace(/\s*г\.?$/i, '').trim();
+}
+
 async function handleCatalog(tab = 'popular', start = 0, count = 50) {
   const safeTab = CATALOG_TABS[tab] ? tab : 'popular';
   const safeStart = Math.max(0, Number.isFinite(Number(start)) ? Math.floor(Number(start)) : 0);
@@ -381,11 +397,13 @@ async function handleCatalog(tab = 'popular', start = 0, count = 50) {
 
   const items = parseSteamSearchHtml(data?.results_html || '');
   // Enrich all 50 items with real hashed CDN asset URLs & accurate prices via IStoreBrowseService
-  const browseMap = await fetchBrowseItems(items.map((i) => i.appid));
+  const browseMap = await fetchBrowseItems(items.map((i) => i.appid), { include_release: true });
   for (const item of items) {
     const bi = browseMap.get(item.appid);
     if (!bi) continue;
     item.isDlc = bi.type === 4;
+    item.isComingSoon = Boolean(bi.release?.is_coming_soon || safeTab === 'comingSoon');
+    item.releaseDateText = item.isComingSoon ? formatShortReleaseDate(bi, item.releaseDateText) : '';
     if (bi.assets) {
       item.assets = buildSteamAssets(item.appid, bi.assets);
       item.headerImage = item.assets.header;
@@ -984,7 +1002,7 @@ async function handleWishlist(steamid, fresh = false) {
   const appids = rawItems.map((i) => Number(i.appid)).filter(Boolean);
   for (let i = 0; i < appids.length; i += 50) {
     const chunk = appids.slice(i, i + 50);
-    const chunkMap = await fetchBrowseItems(chunk);
+    const chunkMap = await fetchBrowseItems(chunk, { include_release: true });
     for (const [k, v] of chunkMap.entries()) {
       browseMap.set(k, v);
     }
@@ -1010,10 +1028,14 @@ async function handleWishlist(steamid, fresh = false) {
             : null;
       }
 
+      const isComingSoon = Boolean(bi?.release?.is_coming_soon);
+
       return {
         appid,
         name: bi?.name || `App ${appid}`,
         isDlc: bi?.type === 4,
+        isComingSoon,
+        releaseDateText: isComingSoon ? formatShortReleaseDate(bi) : '',
         priority: Number(entry.priority || 0),
         dateAdded: Number(entry.date_added || 0),
         discounted: discountPercent > 0,
