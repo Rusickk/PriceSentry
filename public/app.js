@@ -846,6 +846,16 @@ window.__handleCardFallback = function (img, fallbackSrc) {
   }
 };
 
+function renderDlcRibbon(isDlc) {
+  if (!isDlc) return '';
+  return `
+    <span class="dlc-ribbon" title="Дополнительный контент (DLC)">
+      <span class="dlc-ribbon-band">
+        <span class="dlc-ribbon-circle">${ICONS.arrowDown}</span>
+      </span>
+    </span>`;
+}
+
 function renderGameCardHtml(game) {
   const priceTagHtml = renderSteamPriceTag({
     originalPrice: game.originalPrice,
@@ -864,6 +874,7 @@ function renderGameCardHtml(game) {
           loading="lazy"
           onerror="window.__handleCardFallback(this, '${escapeHtml(game.headerImage)}')"
         />
+        ${renderDlcRibbon(game.isDlc)}
         ${priceTagHtml}
       </div>
     </a>
@@ -993,6 +1004,7 @@ async function renderGamePage(appid) {
           />
           <h1 class="hero-title hidden">${escapeHtml(game.name)}</h1>
         </div>
+        ${renderDlcRibbon(game.isDlc || game.type === 'dlc')}
         ${heroPriceTag}
       </section>
     </div>

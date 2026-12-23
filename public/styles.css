@@ -741,6 +741,68 @@ button, select, input {
   transform: scale(1.03);
 }
 
+/* Steam-style purple DLC diagonal ribbon in top-left corner */
+.dlc-ribbon {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dlc-ribbon-band {
+  position: absolute;
+  top: 12px;
+  left: -26px;
+  width: 96px;
+  height: 26px;
+  background: #a155b9;
+  transform: rotate(-45deg);
+  display: grid;
+  place-items: center;
+}
+
+.dlc-ribbon-circle {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e2a2f2;
+  color: #7c3596;
+  display: grid;
+  place-items: center;
+  transform: rotate(45deg);
+}
+
+.dlc-ribbon-circle svg {
+  width: 12px;
+  height: 12px;
+}
+
+.game-hero .dlc-ribbon {
+  width: 96px;
+  height: 96px;
+}
+
+.game-hero .dlc-ribbon-band {
+  top: 18px;
+  left: -32px;
+  width: 128px;
+  height: 34px;
+}
+
+.game-hero .dlc-ribbon-circle {
+  width: 24px;
+  height: 24px;
+}
+
+.game-hero .dlc-ribbon-circle svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* Steam-style price block pinned to bottom-right of card */
 .steam-price-tag {
   position: absolute;

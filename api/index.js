@@ -385,6 +385,7 @@ async function handleCatalog(tab = 'popular', start = 0, count = 50) {
   for (const item of items) {
     const bi = browseMap.get(item.appid);
     if (!bi) continue;
+    item.isDlc = bi.type === 4;
     if (bi.assets) {
       item.assets = buildSteamAssets(item.appid, bi.assets);
       item.headerImage = item.assets.header;
@@ -565,7 +566,8 @@ async function handleGameDetails(appid) {
     const payload = {
       appid: Number(appid),
       name: browseItem.name || `App ${appid}`,
-      type: 'game',
+      type: browseItem.type === 4 ? 'dlc' : 'game',
+      isDlc: browseItem.type === 4,
       isFree: Boolean(browseItem.is_free),
       shortDescription: browseItem.basic_info?.short_description || '',
       detailedDescription: '',
@@ -664,6 +666,7 @@ function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAsse
     appid: Number(appid),
     name: d.name,
     type: d.type,
+    isDlc: d.type === 'dlc',
     isFree: Boolean(d.is_free),
     shortDescription: d.short_description || '',
     detailedDescription: d.detailed_description || d.about_the_game || '',
@@ -1010,6 +1013,7 @@ async function handleWishlist(steamid, fresh = false) {
       return {
         appid,
         name: bi?.name || `App ${appid}`,
+        isDlc: bi?.type === 4,
         priority: Number(entry.priority || 0),
         dateAdded: Number(entry.date_added || 0),
         discounted: discountPercent > 0,
