@@ -601,13 +601,16 @@ function setupHeroParallax() {
 
   function renderFrame() {
     rafId = null;
-    const rect = hero.getBoundingClientRect();
-    const scrollProgress = Math.max(-1, Math.min(1, -rect.top / Math.max(1, rect.height)));
-    const bgScrollY = scrollProgress * 48;
-    const logoScrollY = scrollProgress * 20;
+    const scrollY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+    const maxScroll = Math.max(hero.offsetHeight * 1.4, 520);
+    const clamped = Math.min(scrollY, maxScroll);
 
-    bg.style.transform = `translate3d(0, ${bgScrollY.toFixed(2)}px, 0) scale(1.1)`;
-    logoWrap.style.transform = `translate3d(0, ${logoScrollY.toFixed(2)}px, 0)`;
+    // Steam Library style: background lags strongly behind while logo glides upward faster
+    const bgY = clamped * 0.45;
+    const logoY = -clamped * 0.35;
+
+    bg.style.transform = `translate3d(0, ${bgY.toFixed(1)}px, 0) scale(1.16)`;
+    logoWrap.style.transform = `translate3d(0, ${logoY.toFixed(1)}px, 0)`;
   }
 
   function onScroll() {
