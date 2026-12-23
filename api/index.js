@@ -455,37 +455,101 @@ async function handleSearch(query) {
   return result;
 }
 
+async function fetchJsonWithRetry(url, timeoutMs = 10000, retries = 1) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetchJson(url, timeoutMs);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function handleGameDetails(appid) {
   const cacheKey = `game_${appid}_${STORE_CC}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
 
   const [detailsRes, playersRes, reviewsRes, browseMap, logoRes] = await Promise.allSettled([
-    fetchJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`),
+    fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`, 9000, 1),
     fetchJson(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`),
     fetchJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`),
     fetchBrowseItems([appid]),
     fetchSteamLogoUrl(appid),
   ]);
 
-  if (detailsRes.status !== 'fulfilled') {
-    throw new Error('Не удалось загрузить данные игры из Steam');
-  }
-
   const browseItem = browseMap.status === 'fulfilled' ? browseMap.value.get(Number(appid)) : null;
   const resolvedLogoUrl = logoRes.status === 'fulfilled' ? logoRes.value : null;
 
-  const entry = detailsRes.value?.[String(appid)];
-  if (!entry || !entry.success || !entry.data) {
-    const fallbackData = await fetchJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`);
-    const fbEntry = fallbackData?.[String(appid)];
-    if (!fbEntry || !fbEntry.success || !fbEntry.data) {
-      return null;
+  if (detailsRes.status === 'fulfilled') {
+    const entry = detailsRes.value?.[String(appid)];
+    if (entry && entry.success && entry.data) {
+      return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
     }
-    return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+    try {
+      const fallbackData = await fetchJsonWithRetry(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`, 8000, 1);
+      const fbEntry = fallbackData?.[String(appid)];
+      if (fbEntry && fbEntry.success && fbEntry.data) {
+        return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+      }
+    } catch {
+      // fall through to browseItem fallback
+    }
   }
 
-  return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+  // Fallback to IStoreBrowseService if store.steampowered.com rate-limited this IP
+  if (browseItem) {
+    const assets = buildSteamAssets(appid, browseItem.assets || null, resolvedLogoUrl);
+    const playerCount =
+      playersRes.status === 'fulfilled' && playersRes.value?.response?.result === 1
+        ? playersRes.value.response.player_count
+        : null;
+    const priceOpt = browseItem.best_purchase_option;
+    const payload = {
+      appid: Number(appid),
+      name: browseItem.name || `App ${appid}`,
+      type: 'game',
+      isFree: Boolean(browseItem.is_free),
+      shortDescription: browseItem.basic_info?.short_description || '',
+      detailedDescription: '',
+      headerImage: assets.header,
+      capsuleImage: assets.capsule,
+      background: null,
+      assets,
+      developers: (browseItem.basic_info?.developers || []).map((x) => x.name),
+      publishers: (browseItem.basic_info?.publishers || []).map((x) => x.name),
+      releaseDate: { coming_soon: Boolean(browseItem.is_coming_soon), date: '' },
+      genres: [],
+      categories: [],
+      platforms: { windows: true, mac: false, linux: false },
+      metacritic: null,
+      priceOverview:
+        priceOpt?.final_price_in_cents != null
+          ? {
+              currency: 'USD',
+              initial: Number(priceOpt.original_price_in_cents ?? priceOpt.final_price_in_cents),
+              final: Number(priceOpt.final_price_in_cents),
+              discount_percent: Number(priceOpt.discount_pct || 0),
+            }
+          : null,
+      supportedLanguages: '',
+      pcRequirements: null,
+      screenshots: [],
+      movies: [],
+      playerCount,
+      reviews: null,
+      steamUrl: `https://store.steampowered.com/app/${appid}/`,
+    };
+    setCached(cacheKey, payload, 5 * 60 * 1000);
+    return payload;
+  }
+
+  throw new Error('Не удалось загрузить данные игры из Steam');
 }
 
 function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAssets = null, resolvedLogoUrl = null) {
