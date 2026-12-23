@@ -1,8 +1,8 @@
 {
   "version": 2,
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index.mjs" },
-    { "source": "/auth/(.*)", "destination": "/api/index.mjs" }
+    { "source": "/api/:path*", "destination": "/api/index?__path=/api/:path*" },
+    { "source": "/auth/:path*", "destination": "/api/index?__path=/auth/:path*" }
   ],
   "headers": [
     {

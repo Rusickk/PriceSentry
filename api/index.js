@@ -925,7 +925,10 @@ export default async function handler(req, res) {
   try {
     const { origin, isHttps } = getRequestOrigin(req);
     const url = new URL(req.url, origin);
-    const { pathname, searchParams } = url;
+    const searchParams = url.searchParams;
+    const rawPath = searchParams.get('__path');
+    if (rawPath) searchParams.delete('__path');
+    const pathname = rawPath || url.pathname;
 
     if (pathname === '/auth/steam') {
       const params = new URLSearchParams({
