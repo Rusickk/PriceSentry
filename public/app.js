@@ -1,0 +1,1831 @@
+const appRoot = document.getElementById('appRoot');
+const searchInput = document.getElementById('searchInput');
+const searchDropdown = document.getElementById('searchDropdown');
+const navAuth = document.getElementById('navAuth');
+const mobileBottomNav = document.getElementById('mobileBottomNav');
+
+const lightbox = document.getElementById('lightbox');
+const lightboxImg = document.getElementById('lightboxImg');
+const lightboxCounter = document.getElementById('lightboxCounter');
+const lightboxClose = document.getElementById('lightboxClose');
+const lightboxPrev = document.getElementById('lightboxPrev');
+const lightboxNext = document.getElementById('lightboxNext');
+
+const state = {
+  compareCurrency: localStorage.getItem('steamhub_currency') || 'USD',
+  activeTab: 'popular',
+  homeData: null,
+  spotlightIdx: 0,
+  spotlightTimer: null,
+  catalogCache: {},
+  catalogLoading: false,
+  catalogObserver: null,
+  sideNavObserver: null,
+  user: null,
+  wishlistSort: 'date',
+  lightboxItems: [],
+  lightboxIdx: 0,
+  activeHls: null,
+};
+
+const ICONS = {
+  chevronLeft: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+  chevronRight: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+  play: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" aria-hidden="true" viewBox="0 0 18 18"><path d="m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637"></path></svg>',
+  externalLink: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+  arrowDown: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>',
+  check: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  star: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  home: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  user: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
+};
+
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  MDL: 'MDL',
+  EUR: '€',
+  GBP: '£',
+  RUB: '₽',
+  KZT: '₸',
+  UAH: '₴',
+  PLN: 'zł',
+  BRL: 'R$',
+  CNY: '¥',
+  JPY: '¥',
+  INR: '₹',
+};
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSteamHtml(html = '') {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+  doc.querySelectorAll('script, iframe, object, embed, style').forEach((el) => el.remove());
+  doc.querySelectorAll('*').forEach((el) => {
+    for (const attr of [...el.attributes]) {
+      if (attr.name.startsWith('on') || (attr.name === 'href' && attr.value.trim().startsWith('javascript:'))) {
+        el.removeAttribute(attr.name);
+      }
+    }
+    if (el.tagName === 'A') {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    }
+  });
+  return doc.body.innerHTML;
+}
+
+function formatCents(cents, currency = 'USD') {
+  if (cents == null) return '—';
+  if (cents === 0) return 'Бесплатно';
+  const amount = cents / 100;
+  const sym = CURRENCY_SYMBOLS[currency] || currency;
+  const formatted = new Intl.NumberFormat('ru-RU', {
+    maximumFractionDigits: amount >= 100 ? 0 : 2,
+  }).format(amount);
+  return currency === 'USD' || currency === 'GBP' || currency === 'EUR'
+    ? `${sym}${formatted}`
+    : `${formatted} ${sym}`;
+}
+
+function formatConverted(usdAmount, targetCurrency, rates) {
+  if (usdAmount == null) return '—';
+  const rate = rates?.[targetCurrency] || 1;
+  const val = usdAmount * rate;
+  const sym = CURRENCY_SYMBOLS[targetCurrency] || targetCurrency;
+  const formatted = new Intl.NumberFormat('ru-RU', {
+    maximumFractionDigits: targetCurrency === 'USD' || targetCurrency === 'EUR' ? 2 : 0,
+  }).format(val);
+  return targetCurrency === 'USD' || targetCurrency === 'EUR'
+    ? `${sym}${formatted}`
+    : `${formatted} ${sym}`;
+}
+
+function renderSteamPriceTag({ originalPrice, finalPrice, currency = 'USD', discountPercent = 0, inline = false, small = false }) {
+  const classes = ['steam-price-tag'];
+  if (inline) classes.push('steam-price-tag--inline');
+  if (small) classes.push('steam-price-tag--sm');
+  const cls = classes.join(' ');
+
+  if (finalPrice === 0) {
+    return `
+      <div class="${cls}">
+        <div class="steam-price-values">
+          <span class="steam-price-now steam-price-free">Бесплатно</span>
+        </div>
+      </div>`;
+  }
+
+  if (finalPrice == null) return '';
+
+  const hasDiscount = discountPercent > 0 && originalPrice != null && originalPrice > finalPrice;
+  const currencySuffix = currency === 'USD' ? ' USD' : '';
+
+  return `
+    <div class="${cls}">
+      ${hasDiscount ? `<span class="steam-price-discount">-${discountPercent}%</span>` : ''}
+      <div class="steam-price-values">
+        ${hasDiscount ? `<span class="steam-price-old">${formatCents(originalPrice, currency)}</span>` : ''}
+        <span class="steam-price-now">${formatCents(finalPrice, currency)}${currencySuffix}</span>
+      </div>
+    </div>`;
+}
+
+function destroyActiveHls() {
+  if (state.activeHls) {
+    state.activeHls.destroy();
+    state.activeHls = null;
+  }
+}
+
+function disconnectCatalogObserver() {
+  if (state.catalogObserver) {
+    state.catalogObserver.disconnect();
+    state.catalogObserver = null;
+  }
+}
+
+function stopSpotlightTimer() {
+  if (state.spotlightTimer) {
+    clearInterval(state.spotlightTimer);
+    state.spotlightTimer = null;
+  }
+}
+
+function disconnectSideNavObserver() {
+  if (state.sideNavObserver) {
+    state.sideNavObserver.disconnect();
+    state.sideNavObserver = null;
+  }
+}
+
+function parseSteamLanguages(raw = '') {
+  if (!raw) return [];
+  const mainPart = raw.split('<br>')[0] || raw;
+  return mainPart
+    .split(',')
+    .map((chunk) => {
+      const hasAudio = chunk.includes('*');
+      const name = chunk
+        .replace(/<[^>]+>/g, '')
+        .replace(/\*/g, '')
+        .trim();
+      if (!name) return null;
+      const cap = name.charAt(0).toUpperCase() + name.slice(1);
+      return { name: cap, ui: true, audio: hasAudio };
+    })
+    .filter(Boolean);
+}
+
+const colorCache = new Map();
+
+function resetAmbientColor() {
+  document.documentElement.style.setProperty('--ambient-color', 'rgba(14, 14, 16, 0)');
+}
+
+function extractDominantColor(imageUrl) {
+  if (!imageUrl) return Promise.resolve(null);
+  if (colorCache.has(imageUrl)) return Promise.resolve(colorCache.get(imageUrl));
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = 24;
+        const h = 12;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, w, h);
+        const { data } = ctx.getImageData(0, 0, w, h);
+
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let weightSum = 0;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          const sat = max === 0 ? 0 : (max - min) / max;
+
+          // Skip near-black and near-white pixels; favor saturated midtones
+          if (luma < 0.08 || luma > 0.92) continue;
+          const weight = 0.25 + sat * 2.5;
+          rSum += r * weight;
+          gSum += g * weight;
+          bSum += b * weight;
+          weightSum += weight;
+        }
+
+        if (weightSum === 0) {
+          colorCache.set(imageUrl, null);
+          return resolve(null);
+        }
+
+        const color = {
+          r: Math.round(rSum / weightSum),
+          g: Math.round(gSum / weightSum),
+          b: Math.round(bSum / weightSum),
+        };
+        colorCache.set(imageUrl, color);
+        resolve(color);
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = `/api/img-proxy?url=${encodeURIComponent(imageUrl)}`;
+  });
+}
+
+async function applyAmbientColor(imageUrl) {
+  const color = await extractDominantColor(imageUrl);
+  if (!color) return;
+  document.documentElement.style.setProperty(
+    '--ambient-color',
+    `rgba(${color.r}, ${color.g}, ${color.b}, 0.32)`
+  );
+}
+
+/* ==================== AUTH & NAVBAR ==================== */
+async function loadCurrentUser() {
+  try {
+    const res = await fetch('/api/me');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.user = data.authenticated ? data : null;
+  } catch {
+    state.user = null;
+  }
+  renderNavAuth();
+}
+
+function renderMobileBottomNav() {
+  if (!mobileBottomNav) return;
+  const page = getRoute().page;
+  const wishCount = state.user?.wishlistCount != null ? state.user.wishlistCount : null;
+
+  const profileItemHtml = state.user
+    ? `
+      <button class="mobile-nav-item" id="mobileProfileBtn" type="button">
+        <span class="mobile-nav-icon-wrap">
+          <span class="mobile-nav-avatar-wrap">
+            <img class="user-avatar ${state.user.avatarFrame ? '' : 'user-avatar--default-frame'}" src="${escapeHtml(state.user.avatar)}" alt="" />
+            ${state.user.avatarFrame ? `<img class="user-avatar-frame" src="${escapeHtml(state.user.avatarFrame)}" alt="" />` : ''}
+          </span>
+        </span>
+        <span>${escapeHtml(state.user.name)}</span>
+      </button>
+      <div class="mobile-profile-sheet hidden" id="mobileProfileSheet">
+        <a class="user-menu-item" href="${escapeHtml(state.user.profileUrl)}" target="_blank" rel="noopener noreferrer">
+          <span>Профиль Steam</span>
+          ${ICONS.externalLink}
+        </a>
+        <button class="user-menu-item user-menu-item--danger" id="mobileLogoutBtn" type="button">Выйти</button>
+      </div>`
+    : `
+      <a class="mobile-nav-item" href="/auth/steam">
+        <span class="mobile-nav-icon-wrap">${ICONS.user}</span>
+        <span>Войти</span>
+      </a>`;
+
+  mobileBottomNav.innerHTML = `
+    <a class="mobile-nav-item ${page === 'home' ? 'active' : ''}" href="#/">
+      <span class="mobile-nav-icon-wrap">${ICONS.home}</span>
+      <span>Главная</span>
+    </a>
+    <a class="mobile-nav-item ${page === 'wishlist' ? 'active' : ''}" href="#/wishlist">
+      <span class="mobile-nav-icon-wrap">
+        ${ICONS.star}
+        ${wishCount != null ? `<span class="mobile-nav-count" id="mobileWishlistCount">${wishCount}</span>` : ''}
+      </span>
+      <span>Желаемое</span>
+    </a>
+    ${profileItemHtml}
+  `;
+
+  const sheet = document.getElementById('mobileProfileSheet');
+  document.getElementById('mobileProfileBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sheet?.classList.toggle('hidden');
+  });
+
+  document.getElementById('mobileLogoutBtn')?.addEventListener('click', async () => {
+    await fetch('/auth/logout', { method: 'POST' });
+    state.user = null;
+    renderNavAuth();
+    if (getRoute().page === 'wishlist') {
+      window.location.hash = '#/';
+    }
+  });
+}
+
+function renderNavAuth() {
+  if (!navAuth) return;
+  renderMobileBottomNav();
+  if (!state.user) {
+    navAuth.innerHTML = `<a class="btn btn-primary" href="/auth/steam">Войти через Steam</a>`;
+    return;
+  }
+
+  const avatarHtml = state.user.avatar
+    ? `<span class="user-avatar-wrap">
+        <img class="user-avatar ${state.user.avatarFrame ? '' : 'user-avatar--default-frame'}" src="${escapeHtml(state.user.avatar)}" alt="" />
+        ${state.user.avatarFrame ? `<img class="user-avatar-frame" src="${escapeHtml(state.user.avatarFrame)}" alt="" />` : ''}
+      </span>`
+    : '';
+
+  const countHtml =
+    state.user.wishlistCount != null
+      ? `<span class="nav-wishlist-count" id="navWishlistCount">${state.user.wishlistCount}</span>`
+      : '<span class="nav-wishlist-count" id="navWishlistCount"></span>';
+
+  navAuth.innerHTML = `
+    <a class="nav-wishlist-link" href="#/wishlist">
+      ${ICONS.star}
+      <span>Список желаемого</span>
+      ${countHtml}
+    </a>
+    <button class="user-trigger" id="userTrigger" type="button">
+      ${avatarHtml}
+      <span class="user-name">${escapeHtml(state.user.name)}</span>
+    </button>
+    <div class="user-menu hidden" id="userMenu">
+      <a class="user-menu-item" href="#/wishlist">Список желаемого</a>
+      <a class="user-menu-item" href="${escapeHtml(state.user.profileUrl)}" target="_blank" rel="noopener noreferrer">
+        <span>Профиль Steam</span>
+        ${ICONS.externalLink}
+      </a>
+      <button class="user-menu-item user-menu-item--danger" id="logoutBtn" type="button">Выйти</button>
+    </div>
+  `;
+
+  const trigger = document.getElementById('userTrigger');
+  const menu = document.getElementById('userMenu');
+  trigger?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menu?.classList.toggle('hidden');
+  });
+
+  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+    await fetch('/auth/logout', { method: 'POST' });
+    state.user = null;
+    renderNavAuth();
+    if (getRoute().page === 'wishlist') {
+      window.location.hash = '#/';
+    }
+  });
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#navAuth')) {
+    document.getElementById('userMenu')?.classList.add('hidden');
+  }
+  if (!e.target.closest('#mobileBottomNav')) {
+    document.getElementById('mobileProfileSheet')?.classList.add('hidden');
+  }
+});
+
+/* ==================== ROUTER ==================== */
+function getRoute() {
+  const hash = window.location.hash || '#/';
+  const gameMatch = hash.match(/^#\/game\/(\d+)/);
+  if (gameMatch) return { page: 'game', appid: gameMatch[1] };
+  if (hash.startsWith('#/wishlist')) return { page: 'wishlist' };
+  return { page: 'home' };
+}
+
+async function renderRoute() {
+  destroyActiveHls();
+  disconnectCatalogObserver();
+  disconnectSideNavObserver();
+  stopSpotlightTimer();
+  resetAmbientColor();
+  const route = getRoute();
+  renderMobileBottomNav();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (route.page === 'game') {
+    await renderGamePage(route.appid);
+  } else if (route.page === 'wishlist') {
+    document.title = 'Список желаемого — PriceSentry';
+    await renderWishlistPage(false);
+  } else {
+    document.title = 'PriceSentry — Игры и цены Steam по регионам';
+    await renderHomePage();
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && getRoute().page === 'wishlist' && state.user) {
+    renderWishlistPage(true);
+  }
+});
+
+window.addEventListener('hashchange', renderRoute);
+
+/* ==================== LIVE SEARCH ==================== */
+let searchTimer = null;
+
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = searchInput.value.trim();
+  if (q.length < 2) {
+    searchDropdown.classList.add('hidden');
+    return;
+  }
+  searchTimer = setTimeout(() => performSearch(q), 260);
+});
+
+searchInput.addEventListener('focus', () => {
+  if (searchInput.value.trim().length >= 2 && searchDropdown.innerHTML) {
+    searchDropdown.classList.remove('hidden');
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#searchWrap')) {
+    searchDropdown.classList.add('hidden');
+  }
+});
+
+async function performSearch(q) {
+  searchDropdown.classList.remove('hidden');
+  searchDropdown.innerHTML = `<div class="search-empty">Поиск...</div>`;
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    if (!data.items?.length) {
+      searchDropdown.innerHTML = `<div class="search-empty">Ничего не найдено</div>`;
+      return;
+    }
+    searchDropdown.innerHTML = data.items
+      .slice(0, 10)
+      .map((item) => {
+        const discount =
+          item.price && item.price.initial > item.price.final && item.price.initial > 0
+            ? Math.round((1 - item.price.final / item.price.initial) * 100)
+            : 0;
+        const priceTag = item.price
+          ? renderSteamPriceTag({
+              originalPrice: item.price.initial,
+              finalPrice: item.price.final,
+              currency: item.price.currency,
+              discountPercent: discount,
+              inline: true,
+              small: true,
+            })
+          : '';
+        return `
+      <a class="search-item" href="#/game/${item.appid}">
+        <img src="${escapeHtml(item.tinyImage || item.assets.header)}" alt="" loading="lazy" />
+        <div class="search-item-info">
+          <div class="search-item-title">${escapeHtml(item.name)}</div>
+        </div>
+        ${priceTag}
+      </a>`;
+      })
+      .join('');
+
+    searchDropdown.querySelectorAll('.search-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        searchDropdown.classList.add('hidden');
+        searchInput.blur();
+      });
+    });
+  } catch {
+    searchDropdown.innerHTML = `<div class="search-empty">Ошибка поиска</div>`;
+  }
+}
+
+/* ==================== HOME PAGE ==================== */
+function renderHomeSkeleton() {
+  appRoot.innerHTML = `
+    <div class="container spotlight-wrap">
+      <div class="skeleton" style="width: 100%; aspect-ratio: 3840 / 1240; min-height: 260px;"></div>
+    </div>
+    <div class="container">
+      <div class="games-grid">
+        ${Array.from({ length: 8 })
+          .map(() => `<div class="skeleton" style="aspect-ratio: 16/9;"></div>`)
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+async function fetchCatalogBatch(tab) {
+  if (state.catalogLoading) return;
+  let bucket = state.catalogCache[tab];
+  if (!bucket) {
+    bucket = { items: [], seenIds: new Set(), nextStart: 0, totalCount: 0, hasMore: true };
+    state.catalogCache[tab] = bucket;
+  }
+  if (!bucket.hasMore) return;
+
+  state.catalogLoading = true;
+  const loader = document.getElementById('catalogLoader');
+  if (loader) loader.textContent = 'Загрузка игр...';
+
+  try {
+    const res = await fetch(`/api/catalog?tab=${encodeURIComponent(tab)}&start=${bucket.nextStart}&count=50`);
+    if (!res.ok) throw new Error('Ошибка загрузки каталога');
+    const data = await res.json();
+
+    const newItems = [];
+    for (const item of data.items || []) {
+      if (bucket.seenIds.has(item.appid)) continue;
+      bucket.seenIds.add(item.appid);
+      bucket.items.push(item);
+      newItems.push(item);
+    }
+
+    bucket.nextStart = data.nextStart;
+    bucket.totalCount = data.totalCount || bucket.items.length;
+    bucket.hasMore = Boolean(data.hasMore);
+
+    if (state.activeTab === tab && getRoute().page === 'home') {
+      const grid = document.getElementById('gamesGrid');
+      if (grid && newItems.length) {
+        if (grid.dataset.skeleton === '1') {
+          grid.innerHTML = '';
+          grid.dataset.skeleton = '0';
+        }
+        grid.insertAdjacentHTML('beforeend', newItems.map(renderGameCardHtml).join(''));
+      }
+      updateCatalogMeta(bucket);
+    }
+  } catch (err) {
+    if (loader) loader.textContent = err.message || 'Ошибка загрузки';
+  } finally {
+    state.catalogLoading = false;
+  }
+}
+
+function updateCatalogMeta(bucket) {
+  const loader = document.getElementById('catalogLoader');
+  if (loader) {
+    loader.textContent = bucket.hasMore ? '' : 'Все игры загружены';
+  }
+}
+
+function setupCatalogObserver() {
+  disconnectCatalogObserver();
+  const sentinel = document.getElementById('catalogSentinel');
+  if (!sentinel) return;
+  state.catalogObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries[0]?.isIntersecting) {
+        fetchCatalogBatch(state.activeTab);
+      }
+    },
+    { rootMargin: '400px 0px' }
+  );
+  state.catalogObserver.observe(sentinel);
+}
+
+async function renderHomePage() {
+  if (!state.homeData) {
+    renderHomeSkeleton();
+    try {
+      const res = await fetch('/api/home');
+      if (!res.ok) throw new Error('Не удалось загрузить данные Steam');
+      state.homeData = await res.json();
+      state.spotlightIdx = 0;
+    } catch (err) {
+      appRoot.innerHTML = `
+        <div class="container">
+          <div class="error-box">
+            <h2>Не удалось загрузить данные Steam</h2>
+            <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
+            <button class="btn btn-primary" onclick="location.reload()">Повторить</button>
+          </div>
+        </div>`;
+      return;
+    }
+  }
+
+  const data = state.homeData;
+  const spotlightPool = (data.spotlight?.length ? data.spotlight : data.popular).slice(0, 6);
+
+  const tabsMeta = [
+    { key: 'popular', label: 'Популярное' },
+    { key: 'specials', label: 'Скидки' },
+    { key: 'newReleases', label: 'Новинки' },
+    { key: 'comingSoon', label: 'Скоро выйдут' },
+  ];
+
+  const bucket = state.catalogCache[state.activeTab];
+  const hasCachedItems = Boolean(bucket && bucket.items.length);
+
+  appRoot.innerHTML = `
+    ${spotlightPool.length ? renderSpotlightHtml(spotlightPool) : ''}
+    <div class="container">
+      <div class="section-bar">
+        <h1 class="section-title">${tabsMeta.find((t) => t.key === state.activeTab)?.label || 'Популярное'}</h1>
+        <div class="tabs">
+          ${tabsMeta
+            .map(
+              (t) =>
+                `<button class="tab-btn ${state.activeTab === t.key ? 'active' : ''}" data-tab="${t.key}">${t.label}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="games-grid" id="gamesGrid" data-skeleton="${hasCachedItems ? '0' : '1'}">
+        ${
+          hasCachedItems
+            ? bucket.items.map(renderGameCardHtml).join('')
+            : Array.from({ length: 12 })
+                .map(() => `<div class="skeleton" style="aspect-ratio: 16/9;"></div>`)
+                .join('')
+        }
+      </div>
+
+      <div id="catalogLoader" class="catalog-loader"></div>
+      <div id="catalogSentinel" style="height: 1px;"></div>
+    </div>
+  `;
+
+  if (spotlightPool.length) {
+    setupSpotlightControls(spotlightPool);
+  }
+
+  appRoot.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state.activeTab === btn.dataset.tab) return;
+      state.activeTab = btn.dataset.tab;
+      renderHomePage();
+    });
+  });
+
+  if (hasCachedItems) {
+    updateCatalogMeta(bucket);
+  } else {
+    await fetchCatalogBatch(state.activeTab);
+  }
+
+  setupCatalogObserver();
+}
+
+function setupSpotlightControls(pool) {
+  stopSpotlightTimer();
+  const total = pool.length;
+  const wrap = document.getElementById('spotlightWrap');
+  const slides = wrap?.querySelectorAll('.spotlight-slide');
+  const thumbs = wrap?.querySelectorAll('.spotlight-thumb');
+  if (!wrap || !slides?.length) return;
+
+  let isPaused = false;
+
+  function goToSlide(nextIdx) {
+    state.spotlightIdx = (nextIdx + total) % total;
+    slides.forEach((el, i) => el.classList.toggle('active', i === state.spotlightIdx));
+    thumbs.forEach((el, i) => {
+      el.classList.toggle('active', i === state.spotlightIdx);
+      if (i === state.spotlightIdx) {
+        const bar = el.querySelector('.spotlight-progress');
+        if (bar) {
+          bar.style.animation = 'none';
+          void bar.offsetWidth;
+          bar.style.animation = '';
+        }
+      }
+    });
+    const activeGame = pool[state.spotlightIdx];
+    if (activeGame) applyAmbientColor(activeGame.assets.hero);
+  }
+
+  if (pool[state.spotlightIdx]) {
+    applyAmbientColor(pool[state.spotlightIdx].assets.hero);
+  }
+
+  thumbs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      goToSlide(Number(btn.dataset.idx));
+      resetAutoplay();
+    });
+  });
+
+  wrap.querySelector('.spotlight-arrow--prev')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    goToSlide(state.spotlightIdx - 1);
+    resetAutoplay();
+  });
+
+  wrap.querySelector('.spotlight-arrow--next')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    goToSlide(state.spotlightIdx + 1);
+    resetAutoplay();
+  });
+
+  wrap.addEventListener('mouseenter', () => {
+    isPaused = true;
+    wrap.classList.add('paused');
+  });
+
+  wrap.addEventListener('mouseleave', () => {
+    isPaused = false;
+    wrap.classList.remove('paused');
+  });
+
+  function resetAutoplay() {
+    stopSpotlightTimer();
+    if (total <= 1) return;
+    state.spotlightTimer = setInterval(() => {
+      if (!isPaused) goToSlide(state.spotlightIdx + 1);
+    }, 6000);
+  }
+
+  resetAutoplay();
+}
+
+function renderSpotlightHtml(pool) {
+  return `
+    <div class="container spotlight-wrap" id="spotlightWrap">
+      <section class="spotlight">
+        ${pool
+          .map((game, idx) => {
+            const priceTag = renderSteamPriceTag({
+              originalPrice: game.originalPrice,
+              finalPrice: game.finalPrice,
+              currency: game.currency,
+              discountPercent: game.discountPercent,
+            });
+            return `
+            <a class="spotlight-slide ${idx === state.spotlightIdx ? 'active' : ''}" href="#/game/${game.appid}" title="${escapeHtml(game.name)}">
+              <img
+                class="spotlight-bg"
+                src="${escapeHtml(game.assets.hero)}"
+                alt="${escapeHtml(game.name)}"
+                onerror="this.onerror=null; this.src='${escapeHtml(game.headerImage)}';"
+              />
+              <div class="spotlight-main">
+                <img
+                  class="spotlight-logo"
+                  src="${escapeHtml(game.assets.logo)}"
+                  alt="${escapeHtml(game.name)}"
+                  onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');"
+                />
+                <h2 class="spotlight-title hidden">${escapeHtml(game.name)}</h2>
+              </div>
+              ${priceTag}
+            </a>`;
+          })
+          .join('')}
+
+        <button class="spotlight-arrow spotlight-arrow--prev" type="button" aria-label="Предыдущий слайд">${ICONS.chevronLeft}</button>
+        <button class="spotlight-arrow spotlight-arrow--next" type="button" aria-label="Следующий слайд">${ICONS.chevronRight}</button>
+      </section>
+
+      <div class="spotlight-thumbs">
+        ${pool
+          .map(
+            (item, idx) => `
+          <button class="spotlight-thumb ${idx === state.spotlightIdx ? 'active' : ''}" data-idx="${idx}" title="${escapeHtml(item.name)}">
+            <img src="${escapeHtml(item.assets.capsule)}" alt="${escapeHtml(item.name)}" onerror="this.onerror=null;this.src='${escapeHtml(item.headerImage)}';" />
+            <span class="spotlight-progress"></span>
+          </button>`
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+window.__handleCardFallback = function (img, fallbackSrc) {
+  if (img.dataset.fallbackApplied) return;
+  img.dataset.fallbackApplied = '1';
+  img.src = fallbackSrc;
+  img.classList.add('card-poster--contain');
+  const wrap = img.parentElement;
+  if (wrap && !wrap.querySelector('.card-poster-blur')) {
+    const blurImg = document.createElement('img');
+    blurImg.className = 'card-poster-blur';
+    blurImg.src = fallbackSrc;
+    blurImg.alt = '';
+    blurImg.setAttribute('aria-hidden', 'true');
+    wrap.insertBefore(blurImg, img);
+  }
+};
+
+function renderGameCardHtml(game) {
+  const priceTagHtml = renderSteamPriceTag({
+    originalPrice: game.originalPrice,
+    finalPrice: game.finalPrice,
+    currency: game.currency,
+    discountPercent: game.discountPercent,
+  });
+
+  return `
+    <a class="game-card" href="#/game/${game.appid}" title="${escapeHtml(game.name)}">
+      <div class="card-poster-wrap">
+        <img
+          class="card-poster"
+          src="${escapeHtml(game.assets.capsule)}"
+          alt="${escapeHtml(game.name)}"
+          loading="lazy"
+          onerror="window.__handleCardFallback(this, '${escapeHtml(game.headerImage)}')"
+        />
+        ${priceTagHtml}
+      </div>
+    </a>
+  `;
+}
+
+/* ==================== GAME DETAIL PAGE ==================== */
+function renderGameSkeleton() {
+  appRoot.innerHTML = `
+    <div class="container game-hero-wrap">
+      <div class="skeleton" style="width: 100%; aspect-ratio: 3840 / 1240; min-height: 260px;"></div>
+    </div>
+  `;
+}
+
+async function renderGamePage(appid) {
+  renderGameSkeleton();
+
+  let game;
+  try {
+    const res = await fetch(`/api/game/${appid}`);
+    if (!res.ok) throw new Error('Игра не найдена или Steam временно ограничил запрос');
+    game = await res.json();
+  } catch (err) {
+    appRoot.innerHTML = `
+      <div class="container">
+        <div class="error-box">
+          <h2>Ошибка загрузки</h2>
+          <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
+          <a href="#/" class="btn btn-primary">На главную</a>
+        </div>
+      </div>`;
+    return;
+  }
+
+  document.title = `${game.name} — PriceSentry`;
+
+  const mediaItems = [
+    ...(game.movies || []).map((m) => ({ type: 'video', ...m })),
+    ...(game.screenshots || []).map((s) => ({ type: 'image', ...s })),
+  ];
+  state.lightboxItems = (game.screenshots || []).map((s) => s.full);
+
+  const onlineHtml =
+    game.playerCount != null
+      ? `<span class="stat-badge">Онлайн: ${new Intl.NumberFormat('ru-RU').format(game.playerCount)}</span>`
+      : '';
+
+  const reviewHtml =
+    game.reviews && game.reviews.totalReviews > 0
+      ? `<span class="stat-badge">Отзывы: ${escapeHtml(game.reviews.scoreDesc)} (${game.reviews.positivePercent}%)</span>`
+      : '';
+
+  const metaHtml = game.metacritic
+    ? `<span class="stat-badge">Metacritic: ${game.metacritic.score}</span>`
+    : '';
+
+  const heroFallback = game.screenshots?.[0]?.full || game.headerImage;
+  const heroPriceTag = renderSteamPriceTag({
+    originalPrice: game.priceOverview?.initial ?? null,
+    finalPrice: game.isFree ? 0 : (game.priceOverview?.final ?? null),
+    currency: game.priceOverview?.currency || 'USD',
+    discountPercent: game.priceOverview?.discount_percent || 0,
+  });
+
+  const languages = parseSteamLanguages(game.supportedLanguages);
+  const isComingSoon = Boolean(game.releaseDate?.coming_soon);
+  const hasMedia = mediaItems.length > 0;
+  const hasAbout = Boolean(game.detailedDescription && game.detailedDescription.trim());
+  const hasRequirements = Boolean(game.pcRequirements?.minimum || game.pcRequirements?.recommended);
+  const hasLanguages = languages.length > 0;
+  const hasReviews = !isComingSoon && Boolean(game.reviews && game.reviews.totalReviews > 0);
+  const showOnline = !isComingSoon;
+
+  const navItems = [
+    { id: 'sec-info', label: 'Информация' },
+    ...(showOnline ? [{ id: 'sec-online', label: 'Онлайн' }] : []),
+    ...(hasMedia ? [{ id: 'sec-media', label: 'Медиа' }] : []),
+    { id: 'sec-prices', label: 'Цены' },
+    ...(hasAbout ? [{ id: 'sec-about', label: 'Об игре' }] : []),
+    ...(hasRequirements ? [{ id: 'sec-requirements', label: 'Системные требования' }] : []),
+    ...(hasLanguages ? [{ id: 'sec-languages', label: 'Языки' }] : []),
+    ...(hasReviews ? [{ id: 'sec-reviews', label: 'Рейтинг' }] : []),
+  ];
+
+  const reviewsHtml = hasReviews
+    ? `
+        <div class="reviews-summary-grid">
+          <div class="review-stat-card">
+            <div class="review-stat-label">Оценка в Steam</div>
+            <div class="review-stat-value">${escapeHtml(game.reviews.scoreDesc)}</div>
+          </div>
+          <div class="review-stat-card">
+            <div class="review-stat-label">Положительных</div>
+            <div class="review-stat-value review-stat-value--pos">${game.reviews.positivePercent}% (${new Intl.NumberFormat('ru-RU').format(game.reviews.totalPositive)})</div>
+          </div>
+          <div class="review-stat-card">
+            <div class="review-stat-label">Отрицательных</div>
+            <div class="review-stat-value review-stat-value--neg">${new Intl.NumberFormat('ru-RU').format(game.reviews.totalNegative)}</div>
+          </div>
+          <div class="review-stat-card">
+            <div class="review-stat-label">Всего отзывов</div>
+            <div class="review-stat-value">${new Intl.NumberFormat('ru-RU').format(game.reviews.totalReviews)}</div>
+          </div>
+        </div>
+        <div class="review-bar-track">
+          <div class="review-bar-fill" style="width: ${game.reviews.positivePercent}%;"></div>
+        </div>`
+    : '';
+
+  appRoot.innerHTML = `
+    <div class="container game-hero-wrap">
+      <section class="game-hero">
+        <img
+          class="game-hero-bg"
+          src="${escapeHtml(game.assets.hero)}"
+          alt=""
+          onerror="this.onerror=null; this.src='${escapeHtml(heroFallback)}';"
+        />
+        <div class="game-hero-logo-wrap">
+          <img
+            class="hero-logo"
+            src="${escapeHtml(game.assets.logo)}"
+            alt="${escapeHtml(game.name)}"
+            onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden');"
+          />
+          <h1 class="hero-title hidden">${escapeHtml(game.name)}</h1>
+        </div>
+        ${heroPriceTag}
+      </section>
+    </div>
+
+    <div class="container game-detail-layout">
+      <aside class="side-nav" id="gameSideNav" aria-label="Разделы">
+        ${navItems
+          .map(
+            (item, idx) =>
+              `<button class="side-nav-btn ${idx === 0 ? 'active' : ''}" type="button" data-target="${item.id}">${item.label}</button>`
+          )
+          .join('')}
+      </aside>
+
+      <div class="game-detail-main">
+        <!-- 1. Информация -->
+        <section class="game-section panel" id="sec-info">
+          <div class="game-info-top">
+            <div class="badges-row" style="margin-bottom: 0;">
+              ${metaHtml}
+              ${game.releaseDate?.date ? `<span class="stat-badge">Выход: ${escapeHtml(game.releaseDate.date)}</span>` : ''}
+            </div>
+            <div class="spotlight-actions">
+              <a class="btn btn-primary" href="${escapeHtml(game.steamUrl)}" target="_blank" rel="noopener noreferrer">
+                <span>Открыть в Steam</span>
+                ${ICONS.externalLink}
+              </a>
+            </div>
+          </div>
+
+          ${game.shortDescription ? `<p class="hero-short-desc">${escapeHtml(game.shortDescription)}</p>` : ''}
+
+          ${
+            game.genres?.length
+              ? `<div class="genre-pills">${game.genres.map((g) => `<span class="genre-pill">${escapeHtml(g)}</span>`).join('')}</div>`
+              : ''
+          }
+
+          ${
+            game.developers?.length || game.publishers?.length
+              ? `<div class="hero-meta-grid" style="margin-bottom: 0;">
+                  ${game.developers?.length ? `<div>Разработчик: <strong>${escapeHtml(game.developers.join(', '))}</strong></div>` : ''}
+                  ${game.publishers?.length ? `<div>Издатель: <strong>${escapeHtml(game.publishers.join(', '))}</strong></div>` : ''}
+                </div>`
+              : ''
+          }
+        </section>
+
+        <!-- 2. Онлайн -->
+        ${
+          showOnline
+            ? `
+          <section class="game-section panel" id="sec-online">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">График онлайна</h2>
+                <p class="panel-subtitle" id="onlineSubtitle">Загрузка истории игроков...</p>
+              </div>
+              <div class="tabs" id="onlineRangeTabs">
+                <button class="tab-btn" type="button" data-range="24h">Сегодня</button>
+                <button class="tab-btn active" type="button" data-range="7d">Неделя</button>
+                <button class="tab-btn" type="button" data-range="30d">Месяц</button>
+                <button class="tab-btn" type="button" data-range="1y">Год</button>
+                <button class="tab-btn" type="button" data-range="all">Всё время</button>
+              </div>
+            </div>
+            <div id="onlineChartArea">
+              <div class="skeleton" style="height: 300px;"></div>
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 3. Медиа -->
+        ${
+          hasMedia
+            ? `
+          <section class="game-section panel" id="sec-media">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Медиа</h2>
+                <p class="panel-subtitle">${game.movies.length} видео · ${game.screenshots.length} скриншотов</p>
+              </div>
+            </div>
+            <div class="media-stage" id="mediaStage"></div>
+            <div class="media-strip" id="mediaStrip">
+              ${mediaItems
+                .map(
+                  (m, idx) => `
+                <button class="media-thumb ${idx === 0 ? 'active' : ''}" data-media-idx="${idx}" title="${escapeHtml(m.name || 'Скриншот')}">
+                  <img src="${escapeHtml(m.type === 'video' ? m.thumbnail : m.thumb)}" alt="" loading="lazy" />
+                  ${m.type === 'video' ? `<span class="play-badge"><span>${ICONS.play}</span></span>` : ''}
+                </button>`
+                )
+                .join('')}
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 4. Цены -->
+        <section class="game-section panel" id="sec-prices">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Цены по регионам</h2>
+              <p class="panel-subtitle" id="pricesSubtitle">Загрузка цен...</p>
+            </div>
+            <div class="price-controls">
+              <label style="font-size: 0.84rem; color: var(--text-muted);">Валюта:</label>
+              <select id="compareCurrencySelect" class="select-control">
+                <option value="USD" ${state.compareCurrency === 'USD' ? 'selected' : ''}>USD ($)</option>
+                <option value="MDL" ${state.compareCurrency === 'MDL' ? 'selected' : ''}>MDL (Лей)</option>
+                <option value="EUR" ${state.compareCurrency === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+                <option value="RUB" ${state.compareCurrency === 'RUB' ? 'selected' : ''}>RUB (₽)</option>
+                <option value="UAH" ${state.compareCurrency === 'UAH' ? 'selected' : ''}>UAH (₴)</option>
+              </select>
+              <select id="priceSortSelect" class="select-control">
+                <option value="cheapest" selected>Сначала дешевле</option>
+                <option value="expensive">Сначала дороже</option>
+                <option value="region">По региону</option>
+              </select>
+            </div>
+          </div>
+          <div id="pricesTableContainer">
+            <div class="skeleton" style="height: 300px;"></div>
+          </div>
+        </section>
+
+        <!-- 5. Об игре -->
+        ${
+          hasAbout
+            ? `
+          <section class="game-section panel" id="sec-about">
+            <div class="panel-header">
+              <h2 class="panel-title">Об игре</h2>
+            </div>
+            <div class="steam-description">${sanitizeSteamHtml(game.detailedDescription)}</div>
+          </section>`
+            : ''
+        }
+
+        <!-- 6. Системные требования -->
+        ${
+          hasRequirements
+            ? `
+          <section class="game-section panel" id="sec-requirements">
+            <div class="panel-header">
+              <h2 class="panel-title">Системные требования</h2>
+            </div>
+            <div class="req-grid">
+              ${game.pcRequirements?.minimum ? `<div class="req-box">${sanitizeSteamHtml(game.pcRequirements.minimum)}</div>` : ''}
+              ${game.pcRequirements?.recommended ? `<div class="req-box">${sanitizeSteamHtml(game.pcRequirements.recommended)}</div>` : ''}
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 7. Поддерживаемые языки -->
+        ${
+          hasLanguages
+            ? `
+          <section class="game-section panel" id="sec-languages">
+            <div class="panel-header">
+              <h2 class="panel-title">Поддерживаемые языки</h2>
+            </div>
+            <div class="table-wrap">
+              <table class="prices-table">
+                <thead>
+                  <tr>
+                    <th>Язык</th>
+                    <th>Интерфейс и субтитры</th>
+                    <th>Озвучка</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${languages
+                    .map(
+                      (lang) => `
+                    <tr>
+                      <td><strong>${escapeHtml(lang.name)}</strong></td>
+                      <td><span class="lang-check">${ICONS.check}</span></td>
+                      <td>${lang.audio ? `<span class="lang-check">${ICONS.check}</span>` : '<span class="lang-dash">—</span>'}</td>
+                    </tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
+            </div>
+          </section>`
+            : ''
+        }
+
+        <!-- 8. Рейтинг пользователей -->
+        ${
+          hasReviews
+            ? `
+          <section class="game-section panel" id="sec-reviews">
+            <div class="panel-header">
+              <h2 class="panel-title">Рейтинг пользователей</h2>
+            </div>
+            ${reviewsHtml}
+          </section>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+
+  const heroImgEl = document.querySelector('.game-hero-bg');
+  if (heroImgEl) {
+    const syncColor = () => applyAmbientColor(heroImgEl.currentSrc || heroImgEl.src);
+    if (heroImgEl.complete && heroImgEl.naturalWidth > 0) {
+      syncColor();
+    } else {
+      heroImgEl.addEventListener('load', syncColor);
+    }
+  }
+
+  setupSideNav(navItems);
+
+  if (hasMedia) {
+    setupMediaStage(mediaItems);
+  }
+
+  if (showOnline) {
+    loadOnlineChart(game);
+  }
+  loadRegionalPrices(game);
+}
+
+function removeSectionAndNav(secId) {
+  document.getElementById(secId)?.remove();
+  document.querySelector(`#gameSideNav .side-nav-btn[data-target="${secId}"]`)?.remove();
+}
+
+async function loadOnlineChart(game) {
+  const area = document.getElementById('onlineChartArea');
+  const subtitle = document.getElementById('onlineSubtitle');
+  const tabsWrap = document.getElementById('onlineRangeTabs');
+  if (!area) return;
+
+  let historyData;
+  try {
+    const res = await fetch(`/api/game/${game.appid}/players-history`);
+    if (!res.ok) {
+      removeSectionAndNav('sec-online');
+      return;
+    }
+    historyData = await res.json();
+  } catch {
+    removeSectionAndNav('sec-online');
+    return;
+  }
+
+  const allPoints = historyData.points || [];
+  if (allPoints.length < 2) {
+    removeSectionAndNav('sec-online');
+    return;
+  }
+
+  const RANGE_MS = {
+    '24h': 24 * 60 * 60 * 1000,
+    '7d': 7 * 24 * 60 * 60 * 1000,
+    '30d': 30 * 24 * 60 * 60 * 1000,
+    '1y': 365 * 24 * 60 * 60 * 1000,
+    all: null,
+  };
+
+  let activeRange = '7d';
+  const fmtNum = (n) => (n != null ? new Intl.NumberFormat('ru-RU').format(Math.round(n)) : '—');
+  const fmtShortDate = (ts) =>
+    new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ts));
+
+  function getFilteredPoints(range) {
+    const ms = RANGE_MS[range];
+    if (!ms) return allPoints;
+    const latestTs = allPoints[allPoints.length - 1][0];
+    const cutoff = latestTs - ms;
+    const sliced = allPoints.filter((p) => p[0] >= cutoff);
+    return sliced.length >= 2 ? sliced : allPoints.slice(-Math.min(allPoints.length, 24));
+  }
+
+  function formatAxisDate(ts, range) {
+    const d = new Date(ts);
+    if (range === '24h') {
+      return new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(d);
+    }
+    if (range === '7d' || range === '30d') {
+      return new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(d);
+    }
+    return new Intl.DateTimeFormat('ru-RU', { month: 'short', year: '2-digit' }).format(d);
+  }
+
+  function formatTooltipDate(ts) {
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ts));
+  }
+
+  function formatYAxis(val) {
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+    if (val >= 1_000) return `${(val / 1_000).toFixed(val >= 10_000 ? 0 : 1)}K`;
+    return String(Math.round(val));
+  }
+
+  function renderChartForRange(range) {
+    activeRange = range;
+    const pts = getFilteredPoints(range);
+    const values = pts.map((p) => p[1]);
+    const periodPeak = Math.max(...values);
+    const periodAvg = values.reduce((a, b) => a + b, 0) / values.length;
+
+    if (subtitle) {
+      subtitle.textContent = `Точек на графике: ${pts.length} · ${fmtShortDate(pts[0][0])} — ${fmtShortDate(pts[pts.length - 1][0])}`;
+    }
+
+    area.innerHTML = `
+      <div class="chart-stats-grid">
+        <div class="review-stat-card">
+          <div class="review-stat-label">Сейчас в игре</div>
+          <div class="review-stat-value review-stat-value--pos">${fmtNum(historyData.current)}</div>
+        </div>
+        <div class="review-stat-card">
+          <div class="review-stat-label">Пик за период</div>
+          <div class="review-stat-value">${fmtNum(periodPeak)}</div>
+        </div>
+        <div class="review-stat-card">
+          <div class="review-stat-label">Средний онлайн</div>
+          <div class="review-stat-value">${fmtNum(periodAvg)}</div>
+        </div>
+        <div class="review-stat-card">
+          <div class="review-stat-label">Рекорд за всё время</div>
+          <div class="review-stat-value">${fmtNum(historyData.peakAllTime)}</div>
+          ${historyData.peakAllTimeDate ? `<div class="chart-stat-sub">${fmtShortDate(historyData.peakAllTimeDate)}</div>` : ''}
+        </div>
+      </div>
+      <div class="chart-canvas-wrap" id="chartWrap">
+        <canvas id="onlineCanvas"></canvas>
+        <div class="chart-tooltip hidden" id="chartTooltip">
+          <div class="chart-tooltip-date" id="chartTooltipDate"></div>
+          <div class="chart-tooltip-val" id="chartTooltipVal"></div>
+        </div>
+      </div>
+    `;
+
+    const wrap = document.getElementById('chartWrap');
+    const canvas = document.getElementById('onlineCanvas');
+    const tooltip = document.getElementById('chartTooltip');
+    const tipDate = document.getElementById('chartTooltipDate');
+    const tipVal = document.getElementById('chartTooltipVal');
+    const ctx = canvas.getContext('2d');
+
+    const pad = { top: 20, right: 18, bottom: 32, left: 54 };
+    const minTs = pts[0][0];
+    const maxTs = pts[pts.length - 1][0] || minTs + 1;
+    const minVal = 0;
+    const rawMax = Math.max(...values, 1);
+    const maxVal = rawMax * 1.12;
+
+    let hoverIdx = -1;
+
+    function draw() {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const W = rect.width;
+      const H = rect.height;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const xFor = (ts) => pad.left + ((ts - minTs) / Math.max(1, maxTs - minTs)) * plotW;
+      const yFor = (val) => pad.top + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Horizontal grid + Y labels
+      const gridLines = 4;
+      ctx.font = '500 11px "Google Sans", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i <= gridLines; i++) {
+        const ratio = i / gridLines;
+        const val = maxVal * (1 - ratio);
+        const y = pad.top + plotH * ratio;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(W - pad.right, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#71717a';
+        ctx.fillText(formatYAxis(val), pad.left - 10, y);
+      }
+
+      // X-axis date labels
+      const xTicks = Math.min(6, Math.max(2, Math.floor(plotW / 120)));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#71717a';
+      for (let i = 0; i <= xTicks; i++) {
+        const ts = minTs + ((maxTs - minTs) * i) / xTicks;
+        const x = xFor(ts);
+        ctx.fillText(formatAxisDate(ts, range), x, pad.top + plotH + 10);
+      }
+
+      // Area fill
+      ctx.beginPath();
+      pts.forEach(([ts, val], idx) => {
+        const x = xFor(ts);
+        const y = yFor(val);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(xFor(pts[pts.length - 1][0]), pad.top + plotH);
+      ctx.lineTo(xFor(pts[0][0]), pad.top + plotH);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
+      grad.addColorStop(0, 'rgba(34, 197, 94, 0.24)');
+      grad.addColorStop(1, 'rgba(34, 197, 94, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Line stroke
+      ctx.beginPath();
+      pts.forEach(([ts, val], idx) => {
+        const x = xFor(ts);
+        const y = yFor(val);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#22c55e';
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Hover crosshair + point
+      if (hoverIdx >= 0 && hoverIdx < pts.length) {
+        const [ts, val] = pts[hoverIdx];
+        const x = xFor(ts);
+        const y = yFor(val);
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top);
+        ctx.lineTo(x, pad.top + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#22c55e';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#0e0e10';
+        ctx.stroke();
+      }
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const plotW = rect.width - pad.left - pad.right;
+      const ratio = Math.max(0, Math.min(1, (mx - pad.left) / Math.max(1, plotW)));
+      const targetTs = minTs + ratio * (maxTs - minTs);
+
+      // Binary search nearest point
+      let lo = 0;
+      let hi = pts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid][0] < targetTs) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo > 0 && Math.abs(pts[lo - 1][0] - targetTs) < Math.abs(pts[lo][0] - targetTs)) {
+        lo -= 1;
+      }
+
+      hoverIdx = lo;
+      const [ts, val] = pts[hoverIdx];
+      tipDate.textContent = formatTooltipDate(ts);
+      tipVal.textContent = `${fmtNum(val)} игроков`;
+      tooltip.classList.remove('hidden');
+
+      const tipW = tooltip.offsetWidth;
+      const leftPos = mx + 14 + tipW > rect.width ? mx - tipW - 14 : mx + 14;
+      tooltip.style.left = `${Math.max(8, leftPos)}px`;
+      draw();
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      hoverIdx = -1;
+      tooltip.classList.add('hidden');
+      draw();
+    });
+
+    draw();
+  }
+
+  tabsWrap?.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tabsWrap.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderChartForRange(btn.dataset.range);
+    });
+  });
+
+  renderChartForRange(activeRange);
+}
+
+function setupSideNav(navItems) {
+  disconnectSideNavObserver();
+  const buttons = [...document.querySelectorAll('#gameSideNav .side-nav-btn')];
+  if (!buttons.length) return;
+
+  function setActive(id) {
+    buttons.forEach((btn) => btn.classList.toggle('active', btn.dataset.target === id));
+  }
+
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(btn.dataset.target);
+      if (target) {
+        setActive(btn.dataset.target);
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
+
+  const sections = navItems.map((item) => document.getElementById(item.id)).filter(Boolean);
+  state.sideNavObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible[0]) {
+        setActive(visible[0].target.id);
+      }
+    },
+    { rootMargin: '-80px 0px -65% 0px', threshold: 0 }
+  );
+
+  sections.forEach((sec) => state.sideNavObserver.observe(sec));
+}
+
+function setupMediaStage(mediaItems) {
+  const stage = document.getElementById('mediaStage');
+  const thumbs = document.querySelectorAll('#mediaStrip .media-thumb');
+
+  function showMedia(idx) {
+    destroyActiveHls();
+    thumbs.forEach((t, i) => t.classList.toggle('active', i === idx));
+    const item = mediaItems[idx];
+
+    if (item.type === 'video') {
+      const posterAttr = item.thumbnail ? `poster="${escapeHtml(item.thumbnail)}"` : '';
+      const mediaTag = item.hls
+        ? `<hls-video src="${escapeHtml(item.hls)}" ${posterAttr} playsinline crossorigin="anonymous"></hls-video>`
+        : `<video src="${escapeHtml(item.mp4 || item.webm || '')}" ${posterAttr} playsinline></video>`;
+
+      stage.innerHTML = `
+        <video-player lang="ru">
+          <video-skin>
+            ${mediaTag}
+          </video-skin>
+        </video-player>
+      `;
+    } else {
+      const screenshotIdx = state.lightboxItems.indexOf(item.full);
+      stage.innerHTML = `<img src="${escapeHtml(item.full)}" alt="Скриншот игры" />`;
+      stage.querySelector('img').addEventListener('click', () => {
+        openLightbox(screenshotIdx >= 0 ? screenshotIdx : 0);
+      });
+    }
+  }
+
+  thumbs.forEach((btn) => {
+    btn.addEventListener('click', () => showMedia(Number(btn.dataset.mediaIdx)));
+  });
+
+  showMedia(0);
+}
+
+async function loadRegionalPrices(game) {
+  const container = document.getElementById('pricesTableContainer');
+  const subtitle = document.getElementById('pricesSubtitle');
+  const currencySelect = document.getElementById('compareCurrencySelect');
+  const sortSelect = document.getElementById('priceSortSelect');
+
+  if (game.isFree) {
+    subtitle.textContent = 'Бесплатная игра во всех регионах Steam.';
+    container.innerHTML = `<div style="padding: 16px; color: var(--green); font-weight: 700;">Бесплатно</div>`;
+    return;
+  }
+
+  let priceData;
+  try {
+    const res = await fetch(`/api/game/${game.appid}/prices`);
+    if (!res.ok) {
+      removeSectionAndNav('sec-prices');
+      return;
+    }
+    priceData = await res.json();
+  } catch {
+    removeSectionAndNav('sec-prices');
+    return;
+  }
+
+  const hasAnyPrice = (priceData.regions || []).some((r) => r.status === 'ok' && r.price);
+  if (!hasAnyPrice) {
+    removeSectionAndNav('sec-prices');
+    return;
+  }
+
+  function renderTable() {
+    const targetCur = currencySelect.value;
+    state.compareCurrency = targetCur;
+    localStorage.setItem('steamhub_currency', targetCur);
+
+    const sortMode = sortSelect.value;
+    const validPrices = priceData.regions.filter((r) => r.status === 'ok' && r.priceUsd != null);
+    const minUsd = validPrices.length ? Math.min(...validPrices.map((r) => r.priceUsd)) : null;
+
+    const sorted = [...priceData.regions].sort((a, b) => {
+      if (sortMode === 'region') return a.name.localeCompare(b.name, 'ru');
+      const aOk = a.status === 'ok' && a.priceUsd != null;
+      const bOk = b.status === 'ok' && b.priceUsd != null;
+      if (aOk && !bOk) return -1;
+      if (!aOk && bOk) return 1;
+      if (!aOk && !bOk) return a.name.localeCompare(b.name, 'ru');
+      return sortMode === 'expensive' ? b.priceUsd - a.priceUsd : a.priceUsd - b.priceUsd;
+    });
+
+    subtitle.textContent = `Регионов: ${priceData.regions.length} · Доступно: ${validPrices.length}`;
+
+    container.innerHTML = `
+      <div class="table-wrap">
+        <table class="prices-table">
+          <thead>
+            <tr>
+              <th>Регион</th>
+              <th>Цена в Steam</th>
+              <th>Скидка</th>
+              <th>В ${escapeHtml(targetCur)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sorted
+              .map((r) => {
+                const flagCode = (r.code || r.cc).toLowerCase();
+                const flagImg = `<img class="region-flag-icon" src="https://flagcdn.com/w40/${escapeHtml(flagCode)}.png" alt="${escapeHtml(r.code)}" loading="lazy" />`;
+
+                if (r.status !== 'ok' || !r.price) {
+                  return `
+                    <tr>
+                      <td><div class="region-cell">${flagImg} <span>${escapeHtml(r.name)}</span></div></td>
+                      <td colspan="3" style="color: var(--text-dim);">Недоступно в регионе</td>
+                    </tr>`;
+                }
+
+                const isBest = minUsd != null && r.priceUsd === minUsd;
+
+                return `
+                  <tr class="${isBest ? 'best-row' : ''}">
+                    <td>
+                      <div class="region-cell">
+                        ${flagImg}
+                        <span>${escapeHtml(r.name)}</span>
+                        ${isBest ? '<span class="best-tag">Минимум</span>' : ''}
+                      </div>
+                    </td>
+                    <td>
+                      ${
+                        r.price.discountPercent > 0 && r.price.initialFormatted
+                          ? `<span class="price-old" style="margin-right: 8px;">${escapeHtml(r.price.initialFormatted)}</span>`
+                          : ''
+                      }
+                      <strong>${escapeHtml(r.price.finalFormatted)}</strong>
+                    </td>
+                    <td>
+                      ${r.price.discountPercent > 0 ? `<span class="discount-tag">-${r.price.discountPercent}%</span>` : '<span style="color: var(--text-dim);">—</span>'}
+                    </td>
+                    <td><strong>${formatConverted(r.priceUsd, targetCur, priceData.rates)}</strong></td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  currencySelect.addEventListener('change', renderTable);
+  sortSelect.addEventListener('change', renderTable);
+  renderTable();
+}
+
+/* ==================== LIGHTBOX ==================== */
+function openLightbox(idx) {
+  if (!state.lightboxItems.length) return;
+  state.lightboxIdx = idx;
+  updateLightbox();
+  lightbox.classList.remove('hidden');
+}
+
+function updateLightbox() {
+  lightboxImg.src = state.lightboxItems[state.lightboxIdx];
+  lightboxCounter.textContent = `${state.lightboxIdx + 1} / ${state.lightboxItems.length}`;
+}
+
+function closeLightbox() {
+  lightbox.classList.add('hidden');
+}
+
+lightboxClose.addEventListener('click', closeLightbox);
+lightbox.addEventListener('click', (e) => {
+  if (e.target === lightbox) closeLightbox();
+});
+lightboxPrev.addEventListener('click', () => {
+  state.lightboxIdx = (state.lightboxIdx - 1 + state.lightboxItems.length) % state.lightboxItems.length;
+  updateLightbox();
+});
+lightboxNext.addEventListener('click', () => {
+  state.lightboxIdx = (state.lightboxIdx + 1) % state.lightboxItems.length;
+  updateLightbox();
+});
+document.addEventListener('keydown', (e) => {
+  if (lightbox.classList.contains('hidden')) return;
+  if (e.key === 'Escape') closeLightbox();
+  if (e.key === 'ArrowLeft') lightboxPrev.click();
+  if (e.key === 'ArrowRight') lightboxNext.click();
+});
+
+/* ==================== WISHLIST PAGE ==================== */
+async function renderWishlistPage(fresh = false) {
+  if (!state.user) {
+    await loadCurrentUser();
+  }
+
+  if (!state.user) {
+    appRoot.innerHTML = `
+      <div class="container wishlist-header">
+        <div class="wishlist-empty">
+          <h2 style="margin: 0 0 8px; color: var(--text);">Список желаемого Steam</h2>
+          <p style="margin: 0 0 20px;">Войди через Steam, чтобы синхронизировать свой список желаемого.</p>
+          <a class="btn btn-primary" href="/auth/steam">Войти через Steam</a>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (!fresh) {
+    appRoot.innerHTML = `
+      <div class="container wishlist-header">
+        <div class="section-bar">
+          <h1 class="section-title">Желаемое</h1>
+        </div>
+        <div class="games-grid">
+          ${Array.from({ length: 8 })
+            .map(() => `<div class="skeleton" style="aspect-ratio: 16/9;"></div>`)
+            .join('')}
+        </div>
+      </div>`;
+  }
+
+  let data;
+  try {
+    const res = await fetch(`/api/wishlist${fresh ? '?fresh=1' : ''}`);
+    if (res.status === 401) {
+      state.user = null;
+      renderNavAuth();
+      return renderWishlistPage(false);
+    }
+    if (!res.ok) throw new Error('Не удалось загрузить список желаемого');
+    data = await res.json();
+  } catch (err) {
+    appRoot.innerHTML = `
+      <div class="container wishlist-header">
+        <div class="error-box">
+          <h2>Ошибка загрузки желаемого</h2>
+          <p style="color: var(--text-muted);">${escapeHtml(err.message)}</p>
+          <button class="btn btn-primary" id="retryWishlistBtn" type="button">Повторить</button>
+        </div>
+      </div>`;
+    document.getElementById('retryWishlistBtn')?.addEventListener('click', () => renderWishlistPage(true));
+    return;
+  }
+
+  const items = data.items || [];
+  if (state.user) {
+    state.user.wishlistCount = items.length;
+    const countEl = document.getElementById('navWishlistCount');
+    if (countEl) countEl.textContent = String(items.length);
+    const mobileCountEl = document.getElementById('mobileWishlistCount');
+    if (mobileCountEl) mobileCountEl.textContent = String(items.length);
+  }
+
+  function sortItems(list, mode) {
+    const copy = [...list];
+    if (mode === 'discount') {
+      return copy.sort((a, b) => (b.discountPercent || 0) - (a.discountPercent || 0));
+    }
+    if (mode === 'price') {
+      return copy.sort((a, b) => {
+        const ap = a.finalPrice == null ? Infinity : a.finalPrice;
+        const bp = b.finalPrice == null ? Infinity : b.finalPrice;
+        return ap - bp;
+      });
+    }
+    return copy.sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));
+  }
+
+  function paint() {
+    const sorted = sortItems(items, state.wishlistSort);
+    appRoot.innerHTML = `
+      <div class="container wishlist-header">
+        <div class="section-bar">
+          <h1 class="section-title">Желаемое (${items.length})</h1>
+          <div class="price-controls">
+            <select id="wishlistSortSelect" class="select-control">
+              <option value="date" ${state.wishlistSort === 'date' ? 'selected' : ''}>Новые в списке</option>
+              <option value="discount" ${state.wishlistSort === 'discount' ? 'selected' : ''}>Сначала со скидкой</option>
+              <option value="price" ${state.wishlistSort === 'price' ? 'selected' : ''}>Сначала дешевле</option>
+            </select>
+            <button class="btn btn-ghost" id="refreshWishlistBtn" type="button">Обновить</button>
+          </div>
+        </div>
+        ${
+          sorted.length
+            ? `<div class="games-grid">${sorted.map(renderGameCardHtml).join('')}</div>`
+            : `<div class="wishlist-empty">
+                <p style="margin: 0 0 8px; color: var(--text); font-weight: 600;">Список желаемого пуст или скрыт настройками приватности</p>
+                <p style="margin: 0; font-size: 0.88rem;">Проверь в настройках профиля Steam, что пункт «Сведения об играх» установлен как «Открытый».</p>
+              </div>`
+        }
+      </div>
+    `;
+
+    document.getElementById('wishlistSortSelect')?.addEventListener('change', (e) => {
+      state.wishlistSort = e.target.value;
+      paint();
+    });
+
+    document.getElementById('refreshWishlistBtn')?.addEventListener('click', () => {
+      renderWishlistPage(true);
+    });
+  }
+
+  paint();
+}
+
+loadCurrentUser().then(() => renderRoute());

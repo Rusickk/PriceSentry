@@ -1,0 +1,16 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Vercel
+.vercel
+
+# Dependencies & logs
+node_modules/
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db

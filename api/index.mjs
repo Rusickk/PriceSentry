@@ -1,0 +1,1091 @@
+import crypto from 'node:crypto';
+
+const STORE_CC = 'md';
+const COOKIE_NAME = 'pricesentry_sid';
+const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getCookieSecret() {
+  if (process.env.COOKIE_SECRET && process.env.COOKIE_SECRET.length >= 16) {
+    return process.env.COOKIE_SECRET;
+  }
+  if (process.env.VERCEL && !getCookieSecret._warned) {
+    console.warn('[PriceSentry] COOKIE_SECRET env var is not set! Set a strong random secret in Vercel Environment Variables.');
+    getCookieSecret._warned = true;
+  }
+  return EPHEMERAL_DEV_SECRET;
+}
+
+// In-memory TTL cache (no database needed)
+const cache = new Map();
+
+function getCached(key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setCached(key, value, ttlMs) {
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  if (cache.size > 1000) {
+    const firstKey = cache.keys().next().value;
+    cache.delete(firstKey);
+  }
+}
+
+const REGIONS = [
+  { cc: 'md', code: 'MD', name: 'Молдова', currency: 'USD' },
+  { cc: 'ua', code: 'UA', name: 'Украина', currency: 'UAH' },
+  { cc: 'ru', code: 'RU', name: 'Россия', currency: 'RUB' },
+  { cc: 'kz', code: 'KZ', name: 'Казахстан', currency: 'KZT' },
+  { cc: 'us', code: 'US', name: 'США', currency: 'USD' },
+  { cc: 'de', code: 'EU', name: 'Евросоюз', currency: 'EUR' },
+  { cc: 'gb', code: 'GB', name: 'Великобритания', currency: 'GBP' },
+  { cc: 'pl', code: 'PL', name: 'Польша', currency: 'PLN' },
+  { cc: 'tr', code: 'TR', name: 'Турция (MENA)', currency: 'USD' },
+  { cc: 'ar', code: 'AR', name: 'Аргентина (LATAM)', currency: 'USD' },
+  { cc: 'br', code: 'BR', name: 'Бразилия', currency: 'BRL' },
+  { cc: 'cn', code: 'CN', name: 'Китай', currency: 'CNY' },
+  { cc: 'jp', code: 'JP', name: 'Япония', currency: 'JPY' },
+  { cc: 'in', code: 'IN', name: 'Индия', currency: 'INR' },
+];
+
+const FALLBACK_RATES_USD = {
+  USD: 1,
+  MDL: 18.2,
+  EUR: 0.92,
+  GBP: 0.79,
+  RUB: 92,
+  KZT: 495,
+  UAH: 41.5,
+  PLN: 4.0,
+  BRL: 5.8,
+  CNY: 7.25,
+  JPY: 154,
+  INR: 84.5,
+};
+
+const HARDWARE_REGEX = /\b(steam deck|steam machine|steam controller|steam frame|valve index|docking station)\b/i;
+
+async function fetchJson(url, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} for ${url}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getExchangeRates() {
+  const cacheKey = 'exchange_rates_usd';
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const data = await fetchJson('https://open.er-api.com/v6/latest/USD', 7000);
+    if (data?.result === 'success' && data.rates) {
+      const result = {
+        rates: data.rates,
+        updatedAt: data.time_last_update_utc || new Date().toISOString(),
+        live: true,
+      };
+      setCached(cacheKey, result, 6 * 60 * 60 * 1000);
+      return result;
+    }
+  } catch (err) {
+    console.warn('Exchange rate fetch failed, using fallback:', err.message);
+  }
+
+  return {
+    rates: FALLBACK_RATES_USD,
+    updatedAt: null,
+    live: false,
+  };
+}
+
+async function fetchSteamLogoUrl(appid) {
+  const cacheKey = `logo_${appid}`;
+  const cached = getCached(cacheKey);
+  if (cached !== null) return cached || null;
+
+  try {
+    const data = await fetchJson(`https://api.steamcmd.net/v1/info/${appid}`, 5000);
+    const logoObj = data?.data?.[String(appid)]?.common?.library_assets_full?.library_logo;
+    const pick = (obj) => {
+      if (!obj || typeof obj !== 'object') return null;
+      return obj.russian || obj.english || Object.values(obj)[0] || null;
+    };
+    const relPath = pick(logoObj?.image2x) || pick(logoObj?.image);
+    if (relPath) {
+      const fullUrl = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/${relPath}`;
+      setCached(cacheKey, fullUrl, 24 * 60 * 60 * 1000);
+      return fullUrl;
+    }
+  } catch {
+    // ignore timeout/network error
+  }
+  setCached(cacheKey, '', 30 * 60 * 1000);
+  return null;
+}
+
+function buildSteamAssets(appid, browseAssets = null, resolvedLogoUrl = null) {
+  const base = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}`;
+  const resolveAsset = (filename) => {
+    if (!filename) return null;
+    if (browseAssets?.asset_url_format) {
+      return `https://shared.fastly.steamstatic.com/store_item_assets/${browseAssets.asset_url_format.replace('${FILENAME}', filename)}`;
+    }
+    return `${base}/${filename}`;
+  };
+
+  return {
+    header: resolveAsset(browseAssets?.header) || `${base}/header.jpg`,
+    poster: resolveAsset(browseAssets?.library_capsule_2x || browseAssets?.library_capsule) || `${base}/library_600x900_2x.jpg`,
+    posterFallback: resolveAsset(browseAssets?.library_capsule) || `${base}/library_600x900.jpg`,
+    hero: resolveAsset(browseAssets?.library_hero_2x || browseAssets?.library_hero) || `${base}/library_hero.jpg`,
+    logo: resolvedLogoUrl || resolveAsset(browseAssets?.library_logo_2x || browseAssets?.library_logo) || `${base}/logo.png`,
+    capsule: resolveAsset(browseAssets?.main_capsule || browseAssets?.header || browseAssets?.small_capsule_2x || browseAssets?.small_capsule) || `${base}/capsule_616x353.jpg`,
+  };
+}
+
+async function fetchBrowseItems(appids = []) {
+  if (!appids.length) return new Map();
+  const payload = JSON.stringify({
+    ids: appids.map((id) => ({ appid: Number(id) })),
+    context: { language: 'russian', country_code: STORE_CC.toUpperCase() },
+    data_request: { include_assets: true },
+  });
+  const url = `https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(payload)}`;
+  const map = new Map();
+  try {
+    const data = await fetchJson(url, 10000);
+    for (const item of data?.response?.store_items || []) {
+      if (item?.appid) map.set(Number(item.appid), item);
+    }
+  } catch (err) {
+    console.warn('IStoreBrowseService fetch failed:', err.message);
+  }
+  return map;
+}
+
+function normalizeFeaturedList(items = []) {
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const appid = item.id;
+    if (!appid || seen.has(appid)) continue;
+    if (typeof item.type === 'number' && item.type !== 0) continue;
+    if (!item.name || HARDWARE_REGEX.test(item.name)) continue;
+    seen.add(appid);
+    out.push({
+      appid,
+      name: item.name,
+      discounted: Boolean(item.discounted),
+      discountPercent: item.discount_percent || 0,
+      originalPrice: item.original_price ?? null,
+      finalPrice: item.final_price ?? null,
+      currency: item.currency || 'USD',
+      windows: Boolean(item.windows_available),
+      mac: Boolean(item.mac_available),
+      linux: Boolean(item.linux_available),
+      headerImage: item.header_image || item.large_capsule_image || buildSteamAssets(appid).header,
+      assets: buildSteamAssets(appid),
+    });
+  }
+  return out;
+}
+
+async function urlExists(url, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'HEAD', signal: controller.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleHome() {
+  const cacheKey = `home_${STORE_CC}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const categories = await fetchJson(
+    `https://store.steampowered.com/api/featuredcategories?cc=${STORE_CC}&l=russian`
+  );
+
+  const topSellers = normalizeFeaturedList(categories?.top_sellers?.items);
+  const specials = normalizeFeaturedList(categories?.specials?.items);
+  const newReleases = normalizeFeaturedList(categories?.new_releases?.items);
+  const comingSoon = normalizeFeaturedList(categories?.coming_soon?.items);
+
+  const seenPopular = new Set();
+  const popular = [];
+  for (const game of [...topSellers, ...specials]) {
+    if (seenPopular.has(game.appid)) continue;
+    seenPopular.add(game.appid);
+    popular.push(game);
+  }
+
+  const candidates = popular.slice(0, 12);
+  const [browseMap, logoUrls] = await Promise.all([
+    fetchBrowseItems(candidates.map((g) => g.appid)),
+    Promise.all(candidates.map((g) => fetchSteamLogoUrl(g.appid))),
+  ]);
+  candidates.forEach((g, idx) => {
+    const bi = browseMap.get(g.appid);
+    g.assets = buildSteamAssets(g.appid, bi?.assets || null, logoUrls[idx]);
+    g.headerImage = g.assets.header;
+  });
+
+  const assetChecks = await Promise.all(
+    candidates.map(async (g) => {
+      const [hasHero, hasLogo] = await Promise.all([
+        urlExists(g.assets.hero),
+        urlExists(g.assets.logo),
+      ]);
+      return hasHero && hasLogo ? g : null;
+    })
+  );
+  const spotlight = assetChecks.filter(Boolean).slice(0, 6);
+
+  const result = {
+    cc: STORE_CC,
+    spotlight: spotlight.length ? spotlight : popular.slice(0, 5),
+    popular,
+    topSellers,
+    specials,
+    newReleases,
+    comingSoon,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setCached(cacheKey, result, 10 * 60 * 1000);
+  return result;
+}
+
+const CATALOG_TABS = {
+  popular: 'filter=topsellers&category1=998',
+  specials: 'specials=1&filter=topsellers&category1=998',
+  newReleases: 'filter=popularnew&category1=998',
+  comingSoon: 'filter=popularcomingsoon&category1=998',
+};
+
+function decodeHtmlEntities(str = '') {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&reg;/g, '®')
+    .replace(/&trade;/g, '™');
+}
+
+function parsePriceToCents(text) {
+  if (!text) return null;
+  const cleaned = text.replace(/[^0-9.,]/g, '').replace(',', '.');
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? Math.round(num * 100) : null;
+}
+
+function parseSteamSearchHtml(html = '') {
+  const items = [];
+  const seen = new Set();
+  const rowRegex = /<a\s+href="https:\/\/store\.steampowered\.com\/app\/(\d+)\/[\s\S]*?<\/a>/g;
+  let match;
+
+  while ((match = rowRegex.exec(html)) !== null) {
+    const block = match[0];
+    const appid = Number(match[1]);
+    if (!appid || seen.has(appid)) continue;
+
+    const titleMatch = block.match(/<span class="title">([\s\S]*?)<\/span>/);
+    const name = titleMatch ? decodeHtmlEntities(titleMatch[1].trim()) : '';
+    if (!name || HARDWARE_REGEX.test(name)) continue;
+
+    seen.add(appid);
+
+    const priceFinalAttr = block.match(/data-price-final="(\d+)"/);
+    const discountAttr = block.match(/data-discount="(\d+)"/);
+    const origPriceText = block.match(/<div class="discount_original_price">([\s\S]*?)<\/div>/);
+    const finalPriceText = block.match(/<div class="discount_final_price[^"]*">([\s\S]*?)<\/div>/);
+    const capsuleImgMatch = block.match(/<div class="search_capsule"><img[^>]+src="([^"]+)"/);
+
+    let finalPrice = null;
+    const discountPercent = discountAttr ? Number(discountAttr[1]) : 0;
+    let originalPrice = origPriceText ? parsePriceToCents(origPriceText[1]) : null;
+
+    if (finalPriceText) {
+      const txt = finalPriceText[1].trim();
+      if (/бесплат|free/i.test(txt)) {
+        finalPrice = 0;
+      } else if (priceFinalAttr && Number(priceFinalAttr[1]) > 0) {
+        finalPrice = Number(priceFinalAttr[1]);
+      } else {
+        finalPrice = parsePriceToCents(txt);
+      }
+    } else if (priceFinalAttr && Number(priceFinalAttr[1]) > 0) {
+      finalPrice = Number(priceFinalAttr[1]);
+    }
+
+    if (originalPrice === null && finalPrice != null && discountPercent > 0 && discountPercent < 100) {
+      originalPrice = Math.round(finalPrice / (1 - discountPercent / 100));
+    }
+
+    const assets = buildSteamAssets(appid);
+    const fallbackCapsule = capsuleImgMatch ? capsuleImgMatch[1] : assets.header;
+    items.push({
+      appid,
+      name,
+      discounted: discountPercent > 0,
+      discountPercent,
+      originalPrice,
+      finalPrice,
+      currency: 'USD',
+      headerImage: fallbackCapsule,
+      assets,
+    });
+  }
+
+  return items;
+}
+
+async function handleCatalog(tab = 'popular', start = 0, count = 50) {
+  const safeTab = CATALOG_TABS[tab] ? tab : 'popular';
+  const safeStart = Math.max(0, Number.isFinite(Number(start)) ? Math.floor(Number(start)) : 0);
+  const safeCount = Math.min(50, Math.max(1, Number.isFinite(Number(count)) ? Math.floor(Number(count)) : 50));
+
+  const cacheKey = `catalog_${STORE_CC}_${safeTab}_${safeStart}_${safeCount}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const url = `https://store.steampowered.com/search/results/?query&start=${safeStart}&count=${safeCount}&${CATALOG_TABS[safeTab]}&cc=${STORE_CC}&l=russian&infinite=1`;
+  const data = await fetchJson(url);
+
+  const items = parseSteamSearchHtml(data?.results_html || '');
+  // Enrich all 50 items with real hashed CDN asset URLs & accurate prices via IStoreBrowseService
+  const browseMap = await fetchBrowseItems(items.map((i) => i.appid));
+  for (const item of items) {
+    const bi = browseMap.get(item.appid);
+    if (!bi) continue;
+    if (bi.assets) {
+      item.assets = buildSteamAssets(item.appid, bi.assets);
+      item.headerImage = item.assets.header;
+    }
+    if (bi.is_free) {
+      item.finalPrice = 0;
+      item.discounted = false;
+      item.discountPercent = 0;
+    } else if (bi.best_purchase_option?.final_price_in_cents != null) {
+      item.finalPrice = Number(bi.best_purchase_option.final_price_in_cents);
+      item.discountPercent = Number(bi.best_purchase_option.discount_pct || 0);
+      item.discounted = item.discountPercent > 0;
+      item.originalPrice = bi.best_purchase_option.original_price_in_cents != null
+        ? Number(bi.best_purchase_option.original_price_in_cents)
+        : null;
+    } else if (safeTab === 'comingSoon') {
+      item.finalPrice = null;
+      item.discounted = false;
+      item.discountPercent = 0;
+    }
+  }
+
+  const totalCount = Number(data?.total_count || 0);
+  const nextStart = safeStart + safeCount;
+  const hasMore = items.length > 0 && nextStart < totalCount;
+
+  const result = {
+    tab: safeTab,
+    start: safeStart,
+    count: safeCount,
+    nextStart,
+    totalCount,
+    hasMore,
+    items,
+  };
+
+  setCached(cacheKey, result, 10 * 60 * 1000);
+  return result;
+}
+
+async function handleSearch(query) {
+  const trimmed = (query || '').trim();
+  if (!trimmed) return { items: [] };
+  const cacheKey = `search_${STORE_CC}_${trimmed.toLowerCase()}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(trimmed)}&l=russian&cc=${STORE_CC}`;
+  const data = await fetchJson(url);
+
+  const items = (data?.items || []).map((item) => ({
+    appid: item.id,
+    name: item.name,
+    tinyImage: item.tiny_image,
+    price: item.price
+      ? {
+          currency: item.price.currency,
+          initial: item.price.initial,
+          final: item.price.final,
+        }
+      : null,
+    metascore: item.metascore || null,
+    assets: buildSteamAssets(item.id),
+  }));
+
+  const result = { total: data?.total || items.length, items };
+  setCached(cacheKey, result, 5 * 60 * 1000);
+  return result;
+}
+
+async function handleGameDetails(appid) {
+  const cacheKey = `game_${appid}_${STORE_CC}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const [detailsRes, playersRes, reviewsRes, browseMap, logoRes] = await Promise.allSettled([
+    fetchJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${STORE_CC}&l=russian`),
+    fetchJson(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`),
+    fetchJson(`https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`),
+    fetchBrowseItems([appid]),
+    fetchSteamLogoUrl(appid),
+  ]);
+
+  if (detailsRes.status !== 'fulfilled') {
+    throw new Error('Не удалось загрузить данные игры из Steam');
+  }
+
+  const browseItem = browseMap.status === 'fulfilled' ? browseMap.value.get(Number(appid)) : null;
+  const resolvedLogoUrl = logoRes.status === 'fulfilled' ? logoRes.value : null;
+
+  const entry = detailsRes.value?.[String(appid)];
+  if (!entry || !entry.success || !entry.data) {
+    const fallbackData = await fetchJson(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=russian`);
+    const fbEntry = fallbackData?.[String(appid)];
+    if (!fbEntry || !fbEntry.success || !fbEntry.data) {
+      return null;
+    }
+    return buildGamePayload(appid, fbEntry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+  }
+
+  return buildGamePayload(appid, entry.data, playersRes, reviewsRes, cacheKey, browseItem?.assets, resolvedLogoUrl);
+}
+
+function buildGamePayload(appid, d, playersRes, reviewsRes, cacheKey, browseAssets = null, resolvedLogoUrl = null) {
+  const playerCount =
+    playersRes.status === 'fulfilled' && playersRes.value?.response?.result === 1
+      ? playersRes.value.response.player_count
+      : null;
+
+  const reviewSummary =
+    reviewsRes.status === 'fulfilled' && reviewsRes.value?.query_summary
+      ? {
+          scoreDesc: reviewsRes.value.query_summary.review_score_desc,
+          totalPositive: reviewsRes.value.query_summary.total_positive,
+          totalNegative: reviewsRes.value.query_summary.total_negative,
+          totalReviews: reviewsRes.value.query_summary.total_reviews,
+          positivePercent:
+            reviewsRes.value.query_summary.total_reviews > 0
+              ? Math.round(
+                  (reviewsRes.value.query_summary.total_positive /
+                    reviewsRes.value.query_summary.total_reviews) *
+                    100
+                )
+              : null,
+        }
+      : null;
+
+  const movies = (d.movies || []).map((m) => ({
+    id: m.id,
+    name: m.name,
+    thumbnail: m.thumbnail,
+    mp4: m.mp4?.max || m.mp4?.['480'] || null,
+    webm: m.webm?.max || m.webm?.['480'] || null,
+    hls: m.hls_h264 || null,
+    dash: m.dash_h264 || null,
+    highlight: Boolean(m.highlight),
+  }));
+
+  const screenshots = (d.screenshots || []).map((s) => ({
+    id: s.id,
+    thumb: s.path_thumbnail,
+    full: s.path_full,
+  }));
+
+  const payload = {
+    appid: Number(appid),
+    name: d.name,
+    type: d.type,
+    isFree: Boolean(d.is_free),
+    shortDescription: d.short_description || '',
+    detailedDescription: d.detailed_description || d.about_the_game || '',
+    headerImage: d.header_image,
+    capsuleImage: d.capsule_image,
+    background: d.background_raw || d.background || null,
+    assets: buildSteamAssets(appid, browseAssets, resolvedLogoUrl),
+    developers: d.developers || [],
+    publishers: d.publishers || [],
+    releaseDate: d.release_date || { coming_soon: false, date: '' },
+    genres: (d.genres || []).map((g) => g.description),
+    categories: (d.categories || []).map((c) => c.description),
+    platforms: d.platforms || { windows: true, mac: false, linux: false },
+    metacritic: d.metacritic || null,
+    priceOverview: d.price_overview || null,
+    supportedLanguages: d.supported_languages || '',
+    pcRequirements: d.pc_requirements || null,
+    screenshots,
+    movies,
+    playerCount,
+    reviews: reviewSummary,
+    steamUrl: `https://store.steampowered.com/app/${appid}/`,
+  };
+
+  setCached(cacheKey, payload, 20 * 60 * 1000);
+  return payload;
+}
+
+async function handlePlayersHistory(appid) {
+  const cacheKey = `players_history_${appid}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const [chartRes, liveRes] = await Promise.allSettled([
+    fetchJson(`https://steamcharts.com/app/${appid}/chart-data.json`, 9000),
+    fetchJson(`https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid=${appid}`, 6000),
+  ]);
+
+  let points = [];
+  if (chartRes.status === 'fulfilled' && Array.isArray(chartRes.value)) {
+    points = chartRes.value
+      .filter((p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))
+      .map((p) => [Number(p[0]), Number(p[1])]);
+  }
+
+  const liveCount =
+    liveRes.status === 'fulfilled' && liveRes.value?.response?.result === 1
+      ? Number(liveRes.value.response.player_count)
+      : null;
+
+  if (liveCount !== null) {
+    const now = Date.now();
+    const last = points[points.length - 1];
+    if (!last || now - last[0] > 60 * 1000) {
+      points.push([now, liveCount]);
+    }
+  }
+
+  let peakAllTime = null;
+  let peakAllTimeDate = null;
+  for (const [ts, val] of points) {
+    if (peakAllTime === null || val > peakAllTime) {
+      peakAllTime = val;
+      peakAllTimeDate = ts;
+    }
+  }
+
+  const now = Date.now();
+  const cutoff24h = now - 24 * 60 * 60 * 1000;
+  let peak24h = null;
+  for (const [ts, val] of points) {
+    if (ts >= cutoff24h && (peak24h === null || val > peak24h)) {
+      peak24h = val;
+    }
+  }
+
+  const result = {
+    appid: Number(appid),
+    current: liveCount ?? (points.length ? points[points.length - 1][1] : null),
+    peak24h,
+    peakAllTime,
+    peakAllTimeDate,
+    points,
+  };
+
+  setCached(cacheKey, result, 15 * 60 * 1000);
+  return result;
+}
+
+async function handleRegionalPrices(appid) {
+  const cacheKey = `prices_${appid}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const [ratesInfo, ...regionResults] = await Promise.all([
+    getExchangeRates(),
+    ...REGIONS.map(async (region) => {
+      try {
+        const data = await fetchJson(
+          `https://store.steampowered.com/api/appdetails?appids=${appid}&cc=${region.cc}&filters=price_overview`,
+          9000
+        );
+        const entry = data?.[String(appid)];
+        if (!entry || !entry.success) {
+          return { ...region, status: 'unavailable', price: null };
+        }
+        const po = entry.data?.price_overview;
+        if (!po) {
+          return { ...region, status: 'no_price', price: null };
+        }
+        return {
+          ...region,
+          status: 'ok',
+          price: {
+            currency: po.currency,
+            initial: po.initial / 100,
+            final: po.final / 100,
+            discountPercent: po.discount_percent || 0,
+            initialFormatted: po.initial_formatted || '',
+            finalFormatted: po.final_formatted || '',
+          },
+        };
+      } catch {
+        return { ...region, status: 'error', price: null };
+      }
+    }),
+  ]);
+
+  const rates = ratesInfo.rates;
+
+  const enriched = regionResults.map((row) => {
+    if (row.status !== 'ok' || !row.price) return { ...row, priceUsd: null };
+    const rate = rates[row.price.currency];
+    const priceUsd = rate ? Number((row.price.final / rate).toFixed(2)) : null;
+    return { ...row, priceUsd };
+  });
+
+  const payload = {
+    appid: Number(appid),
+    regions: enriched,
+    rates: {
+      USD: 1,
+      MDL: rates.MDL || FALLBACK_RATES_USD.MDL,
+      EUR: rates.EUR || FALLBACK_RATES_USD.EUR,
+      RUB: rates.RUB || FALLBACK_RATES_USD.RUB,
+      UAH: rates.UAH || FALLBACK_RATES_USD.UAH,
+      KZT: rates.KZT || FALLBACK_RATES_USD.KZT,
+    },
+    ratesLive: ratesInfo.live,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setCached(cacheKey, payload, 30 * 60 * 1000);
+  return payload;
+}
+
+function signSteamId(steamid) {
+  const sig = crypto.createHmac('sha256', getCookieSecret()).update(steamid).digest('hex').slice(0, 32);
+  return `${steamid}.${sig}`;
+}
+
+function verifySteamIdCookie(cookieHeader = '') {
+  const parts = cookieHeader.split(';').map((c) => c.trim());
+  const match = parts.find((c) => c.startsWith(`${COOKIE_NAME}=`));
+  if (!match) return null;
+  const raw = decodeURIComponent(match.slice(COOKIE_NAME.length + 1));
+  const [steamid, sig] = raw.split('.');
+  if (!steamid || !sig || !/^\d{17}$/.test(steamid)) return null;
+  const expected = crypto.createHmac('sha256', getCookieSecret()).update(steamid).digest('hex').slice(0, 32);
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  return steamid;
+}
+
+function extractXmlTag(xml, tag) {
+  const re = new RegExp(`<${tag}>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))<\\/${tag}>`, 'i');
+  const m = xml.match(re);
+  if (!m) return '';
+  return (m[1] ?? m[2] ?? '').trim();
+}
+
+async function fetchSteamProfile(steamid) {
+  const cacheKey = `profile_${steamid}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const COMMUNITY_CDN = 'https://shared.fastly.steamstatic.com/community_assets/images/';
+  const buildCommunityImg = (p) => {
+    if (!p) return null;
+    return p.startsWith('http') ? p : `${COMMUNITY_CDN}${p}`;
+  };
+
+  try {
+    const [xmlRes, itemsRes, wishCountRes] = await Promise.allSettled([
+      (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?xml=1`, {
+            signal: controller.signal,
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.text();
+        } finally {
+          clearTimeout(timer);
+        }
+      })(),
+      fetchJson(
+        `https://api.steampowered.com/IPlayerService/GetProfileItemsEquipped/v1/?steamid=${steamid}`,
+        7000
+      ),
+      fetchJson(
+        `https://api.steampowered.com/IWishlistService/GetWishlistItemCount/v1/?steamid=${steamid}`,
+        6000
+      ),
+    ]);
+
+    const xml = xmlRes.status === 'fulfilled' ? xmlRes.value : '';
+    const equipped = itemsRes.status === 'fulfilled' ? itemsRes.value?.response || {} : {};
+    const wishlistCount =
+      wishCountRes.status === 'fulfilled' && wishCountRes.value?.response?.count != null
+        ? Number(wishCountRes.value.response.count)
+        : null;
+
+    const animAvatar = buildCommunityImg(
+      equipped.animated_avatar?.image_small || equipped.animated_avatar?.image_large
+    );
+    let avatarFrame = buildCommunityImg(
+      equipped.avatar_frame?.image_small || equipped.avatar_frame?.image_large
+    );
+
+    // Fallback: parse exact frame from Steam profile HTML (covers Special Profile bundles too)
+    if (!avatarFrame) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        const pageRes = await fetch(`https://steamcommunity.com/profiles/${steamid}/`, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+        clearTimeout(timer);
+        if (pageRes.ok) {
+          const html = await pageRes.text();
+          const frameMatch = html.match(/class="profile_avatar_frame"[\s\S]*?<img[^>]+src="([^"]+)"/i);
+          if (frameMatch?.[1]) {
+            avatarFrame = frameMatch[1];
+          }
+        }
+      } catch {
+        // ignore fallback error
+      }
+    }
+    const staticAvatar =
+      extractXmlTag(xml, 'avatarFull') ||
+      extractXmlTag(xml, 'avatarMedium') ||
+      extractXmlTag(xml, 'avatarIcon') ||
+      '';
+
+    const profile = {
+      steamid,
+      name: extractXmlTag(xml, 'steamID') || `Steam ${steamid.slice(-4)}`,
+      avatar: animAvatar || staticAvatar,
+      avatarFrame,
+      wishlistCount,
+      profileUrl: `https://steamcommunity.com/profiles/${steamid}/`,
+    };
+    setCached(cacheKey, profile, 15 * 60 * 1000);
+    return profile;
+  } catch {
+    return {
+      steamid,
+      name: `Steam ${steamid.slice(-4)}`,
+      avatar: '',
+      avatarFrame: null,
+      profileUrl: `https://steamcommunity.com/profiles/${steamid}/`,
+    };
+  }
+}
+
+async function handleWishlist(steamid, fresh = false) {
+  const cacheKey = `wishlist_${steamid}`;
+  if (!fresh) {
+    const cached = getCached(cacheKey);
+    if (cached) return cached;
+  }
+
+  const data = await fetchJson(
+    `https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid=${steamid}`,
+    10000
+  );
+
+  const rawItems = data?.response?.items || [];
+  if (!rawItems.length) {
+    const emptyRes = { steamid, items: [], updatedAt: new Date().toISOString() };
+    setCached(cacheKey, emptyRes, 30 * 1000);
+    return emptyRes;
+  }
+
+  // Batch fetch store assets & Moldova prices in chunks of 50
+  const browseMap = new Map();
+  const appids = rawItems.map((i) => Number(i.appid)).filter(Boolean);
+  for (let i = 0; i < appids.length; i += 50) {
+    const chunk = appids.slice(i, i + 50);
+    const chunkMap = await fetchBrowseItems(chunk);
+    for (const [k, v] of chunkMap.entries()) {
+      browseMap.set(k, v);
+    }
+  }
+
+  const items = rawItems
+    .map((entry) => {
+      const appid = Number(entry.appid);
+      const bi = browseMap.get(appid);
+      const assets = buildSteamAssets(appid, bi?.assets || null);
+      let finalPrice = null;
+      let originalPrice = null;
+      let discountPercent = 0;
+
+      if (bi?.is_free) {
+        finalPrice = 0;
+      } else if (bi?.best_purchase_option?.final_price_in_cents != null) {
+        finalPrice = Number(bi.best_purchase_option.final_price_in_cents);
+        discountPercent = Number(bi.best_purchase_option.discount_pct || 0);
+        originalPrice =
+          bi.best_purchase_option.original_price_in_cents != null
+            ? Number(bi.best_purchase_option.original_price_in_cents)
+            : null;
+      }
+
+      return {
+        appid,
+        name: bi?.name || `App ${appid}`,
+        priority: Number(entry.priority || 0),
+        dateAdded: Number(entry.date_added || 0),
+        discounted: discountPercent > 0,
+        discountPercent,
+        originalPrice,
+        finalPrice,
+        currency: 'USD',
+        headerImage: assets.header,
+        assets,
+      };
+    })
+    .filter((i) => i.appid);
+
+  const result = {
+    steamid,
+    items,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setCached(cacheKey, result, 30 * 1000);
+  return result;
+}
+
+function sendJson(res, statusCode, data, cacheControl = 'public, max-age=60, s-maxage=300, stale-while-revalidate=600') {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function getRequestOrigin(req) {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = protoHeader ? String(protoHeader).split(',')[0].trim() : 'http';
+  const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  const host = String(hostHeader).split(',')[0].trim();
+  const isHttps = proto === 'https';
+  return { origin: `${isHttps ? 'https' : 'http'}://${host}`, isHttps };
+}
+
+function buildCookieHeader(value, maxAge, isHttps) {
+  const attrs = [
+    `${COOKIE_NAME}=${value}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAge}`,
+  ];
+  if (isHttps) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+export default async function handler(req, res) {
+  try {
+    const { origin, isHttps } = getRequestOrigin(req);
+    const url = new URL(req.url, origin);
+    const { pathname, searchParams } = url;
+
+    if (pathname === '/auth/steam') {
+      const params = new URLSearchParams({
+        'openid.ns': 'http://specs.openid.net/auth/2.0',
+        'openid.mode': 'checkid_setup',
+        'openid.return_to': `${origin}/auth/steam/callback`,
+        'openid.realm': origin,
+        'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+        'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
+      });
+      res.writeHead(302, {
+        Location: `https://steamcommunity.com/openid/login?${params.toString()}`,
+        'Cache-Control': 'no-store',
+      });
+      return res.end();
+    }
+
+    if (pathname === '/auth/steam/callback') {
+      const verifyParams = new URLSearchParams();
+      for (const [k, v] of searchParams.entries()) {
+        verifyParams.set(k, v);
+      }
+      verifyParams.set('openid.mode', 'check_authentication');
+
+      const verifyRes = await fetch('https://steamcommunity.com/openid/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: verifyParams.toString(),
+      });
+      const verifyText = await verifyRes.text();
+      const claimedId = searchParams.get('openid.claimed_id') || '';
+      const idMatch = claimedId.match(/^https?:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/);
+
+      if (verifyText.includes('is_valid:true') && idMatch) {
+        const steamid = idMatch[1];
+        const cookieVal = encodeURIComponent(signSteamId(steamid));
+        res.writeHead(302, {
+          'Set-Cookie': buildCookieHeader(cookieVal, 2592000, isHttps),
+          'Cache-Control': 'no-store',
+          Location: '/#/wishlist',
+        });
+        return res.end();
+      }
+
+      res.writeHead(302, { Location: '/#/', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+
+    if (pathname === '/auth/logout') {
+      res.writeHead(200, {
+        'Set-Cookie': buildCookieHeader('', 0, isHttps),
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+
+    if (pathname === '/api/me') {
+      const steamid = verifySteamIdCookie(req.headers.cookie || '');
+      if (!steamid) {
+        return sendJson(res, 200, { authenticated: false }, 'no-store');
+      }
+      const profile = await fetchSteamProfile(steamid);
+      return sendJson(res, 200, { authenticated: true, ...profile }, 'no-store');
+    }
+
+    if (pathname === '/api/wishlist') {
+      const steamid = verifySteamIdCookie(req.headers.cookie || '');
+      if (!steamid) {
+        return sendJson(res, 401, { error: 'Требуется вход через Steam' }, 'no-store');
+      }
+      const fresh = searchParams.get('fresh') === '1';
+      const data = await handleWishlist(steamid, fresh);
+      return sendJson(res, 200, data, 'no-store');
+    }
+
+    if (pathname === '/api/home') {
+      const data = await handleHome();
+      return sendJson(res, 200, data, 'public, max-age=120, s-maxage=600, stale-while-revalidate=1200');
+    }
+
+    if (pathname === '/api/catalog') {
+      const data = await handleCatalog(
+        searchParams.get('tab') || 'popular',
+        searchParams.get('start') || 0,
+        searchParams.get('count') || 50
+      );
+      return sendJson(res, 200, data, 'public, max-age=120, s-maxage=600, stale-while-revalidate=1200');
+    }
+
+    if (pathname === '/api/search') {
+      const q = searchParams.get('q') || '';
+      const data = await handleSearch(q);
+      return sendJson(res, 200, data, 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+    }
+
+    if (pathname === '/api/img-proxy') {
+      const target = searchParams.get('url') || '';
+      let parsed;
+      try {
+        parsed = new URL(target);
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid url' }, 'no-store');
+      }
+      const allowedHosts = new Set([
+        'shared.fastly.steamstatic.com',
+        'shared.akamai.steamstatic.com',
+        'cdn.akamai.steamstatic.com',
+        'cdn.cloudflare.steamstatic.com',
+        'steamcdn-a.akamaihd.net',
+      ]);
+      if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname)) {
+        return sendJson(res, 403, { error: 'Host not allowed' }, 'no-store');
+      }
+      const upstream = await fetch(target, {
+        redirect: 'error',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+      if (!upstream.ok) {
+        res.writeHead(upstream.status);
+        return res.end();
+      }
+      const contentType = upstream.headers.get('content-type') || '';
+      if (!contentType.startsWith('image/')) {
+        return sendJson(res, 415, { error: 'Not an image' }, 'no-store');
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.byteLength > 5 * 1024 * 1024) {
+        return sendJson(res, 413, { error: 'Image too large' }, 'no-store');
+      }
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=86400, s-maxage=86400',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(buf);
+    }
+
+    const historyMatch = pathname.match(/^\/api\/game\/(\d+)\/players-history$/);
+    if (historyMatch) {
+      const data = await handlePlayersHistory(historyMatch[1]);
+      return sendJson(res, 200, data, 'public, max-age=300, s-maxage=900, stale-while-revalidate=1800');
+    }
+
+    const pricesMatch = pathname.match(/^\/api\/game\/(\d+)\/prices$/);
+    if (pricesMatch) {
+      const data = await handleRegionalPrices(pricesMatch[1]);
+      return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1800, stale-while-revalidate=3600');
+    }
+
+    const gameMatch = pathname.match(/^\/api\/game\/(\d+)$/);
+    if (gameMatch) {
+      const data = await handleGameDetails(gameMatch[1]);
+      if (!data) return sendJson(res, 404, { error: 'Игра не найдена в Steam' }, 'no-store');
+      return sendJson(res, 200, data, 'public, max-age=300, s-maxage=1200, stale-while-revalidate=2400');
+    }
+
+    return sendJson(res, 404, { error: 'Not found' }, 'no-store');
+  } catch (err) {
+    console.error('Request error:', err);
+    return sendJson(res, 500, { error: 'Внутренняя ошибка сервера' }, 'no-store');
+  }
+}
