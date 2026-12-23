@@ -207,9 +207,23 @@ const I18N = {
   },
 };
 
+function detectBrowserLang() {
+  const saved = localStorage.getItem('ps_lang');
+  if (saved === 'ru' || saved === 'en') return saved;
+  const langs = Array.isArray(navigator.languages) && navigator.languages.length
+    ? navigator.languages
+    : [navigator.language || 'en'];
+  for (const l of langs) {
+    const code = String(l || '').toLowerCase();
+    if (code.startsWith('ru')) return 'ru';
+    if (code.startsWith('en')) return 'en';
+  }
+  return 'en';
+}
+
 const state = {
   cc: localStorage.getItem('ps_cc') || 'md',
-  lang: localStorage.getItem('ps_lang') === 'en' ? 'en' : 'ru',
+  lang: detectBrowserLang(),
   regions: [
     { cc: 'md', code: 'MD', nameRu: 'Молдова', nameEn: 'Moldova', currency: 'USD' },
     { cc: 'us', code: 'US', nameRu: 'США', nameEn: 'United States', currency: 'USD' },
@@ -691,8 +705,13 @@ async function loadCurrentUser() {
       }
       state.user = merged;
 
-      // Auto-select region from Steam profile if user hasn't manually chosen one
-      if (data.countryCode && !localStorage.getItem('ps_cc_manual') && data.countryCode !== state.cc) {
+      // On fresh Steam login (or if user hasn't manually overridden after login), auto-apply Steam profile region
+      const isFreshLogin = window.location.hash.includes('steam_login=1');
+      if (isFreshLogin) {
+        localStorage.removeItem('ps_cc_manual');
+        window.history.replaceState(null, '', '#/wishlist');
+      }
+      if (data.countryCode && (isFreshLogin || !localStorage.getItem('ps_cc_manual')) && data.countryCode !== state.cc) {
         state.cc = data.countryCode;
         localStorage.setItem('ps_cc', data.countryCode);
         state.homeData = null;

@@ -1268,7 +1268,18 @@ async function fetchSteamProfile(steamid) {
       '';
 
     const rawCountry = (player?.loccountrycode || '').toLowerCase();
-    const countryCode = rawCountry && REGION_MAP.has(rawCountry) ? rawCountry : null;
+    let countryCode = rawCountry && REGION_MAP.has(rawCountry) ? rawCountry : null;
+    if (!countryCode && xml) {
+      const locText = extractXmlTag(xml, 'location').toLowerCase();
+      if (locText) {
+        const found = ALL_REGIONS.find(
+          (r) =>
+            locText.includes(r.nameEn.toLowerCase()) ||
+            locText.includes(r.nameRu.toLowerCase())
+        );
+        if (found) countryCode = found.cc;
+      }
+    }
 
     const profile = {
       steamid,
@@ -1460,7 +1471,7 @@ export default async function handler(req, res) {
         res.writeHead(302, {
           'Set-Cookie': buildCookieHeader(cookieVal, 2592000, isHttps),
           'Cache-Control': 'no-store',
-          Location: '/#/wishlist',
+          Location: '/#/wishlist?steam_login=1',
         });
         return res.end();
       }
