@@ -421,6 +421,15 @@ const ICONS = {
   home: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   user: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>',
   clock: '<svg class="ui-icon ui-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  navInfo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+  navOnline: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
+  navMedia: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>',
+  navPrices: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l6.59-6.59a1 1 0 0 0 0-1.41Z"/><circle cx="7" cy="7" r="1.5"/></svg>',
+  navDlc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>',
+  navAbout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>',
+  navReq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>',
+  navLang: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>',
+  navReviews: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
 };
 
 const CURRENCY_SYMBOLS = {
@@ -1483,15 +1492,15 @@ async function renderGamePage(appid) {
   );
 
   const navItems = [
-    { id: 'sec-info', label: t('secInfo') },
-    ...(showOnline ? [{ id: 'sec-online', label: t('secOnline') }] : []),
-    ...(hasMedia ? [{ id: 'sec-media', label: t('secMedia') }] : []),
-    ...(showPrices ? [{ id: 'sec-prices', label: t('secPrices') }] : []),
-    ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? t('secDlcEditions') : t('secEditions') }] : []),
-    ...(hasAbout ? [{ id: 'sec-about', label: t('secAbout') }] : []),
-    ...(hasRequirements ? [{ id: 'sec-requirements', label: t('secRequirements') }] : []),
-    ...(hasLanguages ? [{ id: 'sec-languages', label: t('secLanguages') }] : []),
-    ...(hasReviews ? [{ id: 'sec-reviews', label: t('secReviews') }] : []),
+    { id: 'sec-info', label: t('secInfo'), icon: ICONS.navInfo },
+    ...(showOnline ? [{ id: 'sec-online', label: t('secOnline'), icon: ICONS.navOnline }] : []),
+    ...(hasMedia ? [{ id: 'sec-media', label: t('secMedia'), icon: ICONS.navMedia }] : []),
+    ...(showPrices ? [{ id: 'sec-prices', label: t('secPrices'), icon: ICONS.navPrices }] : []),
+    ...(hasDlcOrEditions ? [{ id: 'sec-dlc', label: dlcs.length ? t('secDlcEditions') : t('secEditions'), icon: ICONS.navDlc }] : []),
+    ...(hasAbout ? [{ id: 'sec-about', label: t('secAbout'), icon: ICONS.navAbout }] : []),
+    ...(hasRequirements ? [{ id: 'sec-requirements', label: t('secRequirements'), icon: ICONS.navReq }] : []),
+    ...(hasLanguages ? [{ id: 'sec-languages', label: t('secLanguages'), icon: ICONS.navLang }] : []),
+    ...(hasReviews ? [{ id: 'sec-reviews', label: t('secReviews'), icon: ICONS.navReviews }] : []),
   ];
 
   const reviewsHtml = hasReviews
@@ -1551,7 +1560,7 @@ async function renderGamePage(appid) {
         ${navItems
           .map(
             (item, idx) =>
-              `<button class="side-nav-btn ${idx === 0 ? 'active' : ''}" type="button" data-target="${item.id}">${item.label}</button>`
+              `<button class="side-nav-btn ${idx === 0 ? 'active' : ''}" type="button" data-target="${item.id}">${item.icon}<span>${escapeHtml(item.label)}</span></button>`
           )
           .join('')}
       </aside>
